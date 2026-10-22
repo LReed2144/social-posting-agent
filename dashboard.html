@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Social Posting Agent</title>
+<style>
+  :root {
+    --bg: #f6f3ef; --panel: #ffffff; --ink: #1d1a17; --muted: #6b6259; --line: #e6dfd6;
+    --accent: #c2410c; --accent-soft: #fdebe1;
+    --ok: #15803d; --ok-soft: #e3f4e8; --warn: #a16207; --bad: #b91c1c; --bad-soft: #fde8e8;
+    --linkedin: #0a66c2; --instagram: #c13584; --x: #111111;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  .wrap { max-width: 1320px; margin: 0 auto; padding: 0 24px 80px; }
+
+  header.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 22px 0 10px; }
+  header.top h1 { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -0.01em; }
+  header.top h1 span { color: var(--accent); }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip { background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 14px; color: var(--muted); }
+  .chip.good { color: var(--ok); border-color: #b7e0c3; }
+  .chip.bad { color: var(--bad); border-color: #f3b9b9; }
+
+  nav.steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 14px 0 26px; }
+  nav.steps a { display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; text-decoration: none; color: var(--muted); font-weight: 600; }
+  nav.steps b { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--line); color: var(--ink); font-size: 14px; flex: none; }
+  nav.steps a.done { color: var(--ink); }
+  nav.steps a.done b { background: var(--ok); color: #fff; }
+  nav.steps a.current { border-color: var(--accent); color: var(--ink); }
+  nav.steps a.current b { background: var(--accent); color: #fff; }
+
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 24px; margin-bottom: 22px; scroll-margin-top: 16px; }
+  section > h2 { margin: 0 0 4px; font-size: 22px; }
+  section > p.lede { margin: 0 0 18px; color: var(--muted); }
+  .row { display: flex; gap: 14px; flex-wrap: wrap; align-items: end; }
+  label.field { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600; color: var(--muted); }
+  input[type=text], input[type=url], input[type=date], select, textarea {
+    border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #fff; width: 100%;
+  }
+  textarea { resize: vertical; }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
+
+  .seg { display: inline-flex; background: var(--bg); border-radius: 10px; padding: 3px; }
+  .seg button { border: 0; background: none; padding: 7px 16px; border-radius: 8px; cursor: pointer; color: var(--muted); font-weight: 600; }
+  .seg button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+
+  .btn { border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 9px 16px; cursor: pointer; font-weight: 600; }
+  .btn:hover:not(:disabled) { border-color: var(--ink); }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover:not(:disabled) { background: #9a3412; border-color: #9a3412; }
+  .btn.ok { color: var(--ok); }
+  .btn.bad { color: var(--bad); }
+  .btn.small { padding: 6px 12px; font-size: 15px; }
+  .btn.link { border: 0; background: none; color: var(--accent); padding: 6px 4px; text-decoration: underline; }
+
+  .progress { margin-top: 18px; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; background: var(--bg); }
+  .progress .bar { height: 8px; background: var(--line); border-radius: 99px; overflow: hidden; margin: 8px 0 10px; }
+  .progress .bar i { display: block; height: 100%; background: var(--accent); transition: width .4s; }
+  .progress pre { margin: 0; max-height: 140px; overflow: auto; font-size: 13px; color: var(--muted); white-space: pre-wrap; }
+  .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 6px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .alert { margin-top: 16px; padding: 12px 16px; border-radius: 10px; background: var(--bad-soft); color: var(--bad); font-weight: 500; }
+
+  .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+  .counts { display: flex; gap: 8px; flex-wrap: wrap; }
+  .empty { color: var(--muted); padding: 26px; text-align: center; border: 2px dashed var(--line); border-radius: 12px; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; }
+  .card { border: 1px solid var(--line); border-top: 5px solid var(--plat); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 8px; background: #fff; }
+  .card.linkedin { --plat: var(--linkedin); } .card.instagram { --plat: var(--instagram); } .card.x { --plat: var(--x); }
+  .card.approved { background: linear-gradient(var(--ok-soft), #fff 70px); }
+  .card.skipped { opacity: .55; }
+  .card-top { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
+  .pill { color: #fff; background: var(--plat); padding: 2px 10px; border-radius: 99px; font-weight: 700; font-size: 13px; }
+  .status { margin-left: auto; font-weight: 700; text-transform: uppercase; font-size: 12px; letter-spacing: .04em; }
+  .status.approved, .status.published { color: var(--ok); } .status.skipped { color: var(--muted); }
+  .status.draft { color: var(--warn); } .status.scheduled { color: var(--linkedin); } .status.failed { color: var(--bad); }
+  .pillar { font-size: 13px; color: var(--accent); font-weight: 600; }
+  .card h3 { margin: 0; font-size: 18px; line-height: 1.35; }
+  .card .body { margin: 0; white-space: pre-wrap; font-size: 15.5px; }
+  .tags { color: var(--linkedin); font-size: 14px; }
+  .visual { font-size: 13.5px; color: var(--muted); background: var(--bg); border-radius: 8px; padding: 6px 10px; }
+  .meter { font-size: 13px; color: var(--muted); }
+  .meter.over { color: var(--bad); font-weight: 700; }
+  .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--line); }
+  .rewrite { display: flex; gap: 6px; }
+  .rewrite input { flex: 1; }
+
+  .week { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+  .day { background: var(--bg); border-radius: 12px; padding: 10px; min-height: 120px; }
+  .day h4 { margin: 0 0 8px; font-size: 14px; color: var(--muted); }
+  .slot { background: #fff; border-left: 4px solid var(--plat); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; font-size: 14px; }
+  .slot.linkedin { --plat: var(--linkedin); } .slot.instagram { --plat: var(--instagram); } .slot.x { --plat: var(--x); }
+  .slot .t { font-weight: 700; font-size: 13px; }
+  .slot .status { display: block; margin: 2px 0 0; font-size: 11px; }
+  .slot p { margin: 4px 0 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+  .feed { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 16px; align-items: start; }
+  .post { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: #fff; }
+  .post .who { display: flex; align-items: center; gap: 10px; padding: 12px 14px; }
+  .avatar { width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-weight: 800; }
+  .post .who b { display: block; text-transform: capitalize; }
+  .post .who small { color: var(--muted); }
+  .post .net { margin-left: auto; font-weight: 800; color: var(--plat); }
+  .post.linkedin { --plat: var(--linkedin); } .post.instagram { --plat: var(--instagram); } .post.x { --plat: var(--x); }
+  .post .img { aspect-ratio: 1; background: linear-gradient(135deg, #fbe3ef, #fdebe1); display: grid; place-items: center; padding: 24px; text-align: center; color: var(--muted); font-size: 15px; }
+  .post .text { padding: 4px 14px 14px; white-space: pre-wrap; font-size: 15px; }
+  .post .id { border-top: 1px solid var(--line); padding: 8px 14px; font-size: 12.5px; color: var(--muted); display: flex; justify-content: space-between; }
+
+  .cta-btn { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; background: var(--accent); color: #fff; text-decoration: none; font-weight: 700; font-size: 15px; padding: 9px 16px; border-radius: 10px; }
+  .cta-btn:hover { background: #9a3412; }
+  .post .cta-btn { margin: 0 14px 14px; }
+  .cta-note { font-size: 12.5px; color: var(--muted); margin: -8px 14px 12px; }
+  .check { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; }
+  .check input { width: 18px; height: 18px; accent-color: var(--accent); }
+
+  .channels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 18px; }
+  .channel { border: 1px solid var(--line); border-left: 5px solid var(--plat); border-radius: 12px; padding: 12px 14px; background: var(--bg); }
+  .channel.linkedin { --plat: var(--linkedin); } .channel.instagram { --plat: var(--instagram); } .channel.x { --plat: var(--x); }
+  .channel b { display: block; font-size: 17px; }
+  .channel .mode { display: inline-block; margin: 4px 0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--warn); }
+  .channel small { display: block; color: var(--muted); font-size: 13.5px; }
+
+  #toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 12px 20px; border-radius: 12px; font-weight: 600; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
+  #toast.show { opacity: 1; }
+  #toast.err { background: var(--bad); }
+
+  @media (max-width: 700px) {
+    .wrap { padding: 0 16px 60px; }
+    nav.steps { grid-template-columns: repeat(2, 1fr); }
+    .grid, .feed, .channels { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>Social Posting Agent <span id="brandTitle"></span></h1>
+    <div class="chips" id="chips"></div>
+  </header>
+
+  <nav class="steps" id="steps"></nav>
+
+  <section id="create">
+    <h2>1. Brief</h2>
+    <p class="lede">Give the agent a brief or a link. Claude reads the brand voice and drafts one post per day for a week.</p>
+    <div class="row" style="margin-bottom:14px">
+      <label class="field" style="min-width:180px">Brand <select id="brand"></select></label>
+      <label class="field">Week starting <input type="date" id="start"></label>
+      <div class="seg" role="tablist">
+        <button id="modeBrief" class="on" data-mode="brief">Brief</button>
+        <button id="modeUrl" data-mode="url">URL</button>
+      </div>
+    </div>
+    <div id="briefBox">
+      <textarea id="brief" rows="6" placeholder="What should this week's posts be about?"></textarea>
+      <button class="btn link" id="useSample">Use the sample brief</button>
+    </div>
+    <div id="urlBox" hidden>
+      <input type="url" id="url" placeholder="https://accendra.io/blog/...">
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button class="btn primary" id="go">Draft 7 posts</button>
+    </div>
+    <div id="jobBox"></div>
+  </section>
+
+  <section id="review">
+    <h2>2. Review</h2>
+    <p class="lede">Approve, edit, ask Claude for a rewrite, or skip each post. Approving a post puts it straight on the schedule.</p>
+    <div class="toolbar">
+      <div class="counts" id="counts"></div>
+      <div class="row">
+        <button class="btn primary" id="approveAll">Approve all remaining</button>
+      </div>
+    </div>
+    <div id="drafts"></div>
+  </section>
+
+  <section id="schedule-sec">
+    <h2>3. Schedule</h2>
+    <p class="lede" id="schedLede">Approved posts wait here until their time.</p>
+    <div class="toolbar">
+      <div class="counts" id="qcounts"></div>
+      <div class="row">
+        <a class="btn" id="calLink" href="#" hidden>Open calendar page</a>
+        <button class="btn bad" id="clearQueue">Clear queue</button>
+      </div>
+    </div>
+    <div id="queue"></div>
+  </section>
+
+  <section id="published">
+    <h2>4. Publish</h2>
+    <p class="lede">No social accounts are connected yet, so a mock publisher stands in: it shows and logs exactly what would go out, without posting anything.</p>
+    <div class="channels" id="channels"></div>
+    <div class="toolbar">
+      <div class="counts" id="pcounts"></div>
+      <div class="row">
+        <button class="btn" id="publishDue">Publish due now</button>
+        <button class="btn primary" id="publishAll">Publish everything now (demo)</button>
+      </div>
+    </div>
+    <div id="feed"></div>
+  </section>
+</div>
+<div id="toast"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const NAMES = { linkedin: 'LinkedIn', instagram: 'Instagram', x: 'X' };
+
+let S = null, poll = null, mode = 'brief', formReady = false;
+const editing = {};          // draft index -> {hook, body, tags} while the edit form is open
+const rewriteOpen = new Set();
+const busy = new Set();      // draft indexes waiting on a rewrite
+
+async function api(path, body) {
+  const opts = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+  const r = await fetch(path, opts);
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || `Request failed (${r.status})`);
+  return d;
+}
+
+function toast(msg, err = false) {
+  const t = $('#toast');
+  t.textContent = msg; t.className = 'show' + (err ? ' err' : '');
+  clearTimeout(t._h); t._h = setTimeout(() => (t.className = ''), err ? 6000 : 3000);
+}
+
+async function act(fn) {
+  try { await fn(); } catch (e) { toast(e.message, true); }
+  await refresh();
+}
+
+async function refresh() {
+  try { S = await api('/api/state'); } catch (e) { toast('Lost connection to the agent. Is it still running?', true); return; }
+  if (!formReady) initForm();
+  render();
+  if (S.job.running && !poll) poll = setInterval(refresh, 1500);
+  if (!S.job.running && poll) { clearInterval(poll); poll = null; }
+}
+
+function initForm() {
+  $('#brand').innerHTML = S.brands.map((b) => `<option value="${esc(b)}">${esc(b)}</option>`).join('');
+  $('#start').value = S.next_monday;
+  formReady = true;
+}
+
+const compose = (p) => p.hook + '\n\n' + p.body + (p.hashtags.length ? '\n\n' + p.hashtags.map((h) => '#' + h.replace(/^#/, '')).join(' ') : '');
+const dayLabel = (iso) => new Date(iso.slice(0, 10) + 'T12:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+const time = (p) => p.scheduled_at.slice(11, 16);
+
+function ctaButton(brand) {
+  const c = S.ctas[brand];
+  if (!c || !c.url) return '';
+  return `<a class="cta-btn" href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.label)} →</a>`;
+}
+
+function meter(p) {
+  if (p.platform === 'x') {
+    const n = compose(p).length + (p.cta ? 25 : 0);  // X counts a link as 23 characters
+    return `<span class="meter ${n > S.x_limit ? 'over' : ''}">${n}/${S.x_limit} characters</span>`;
+  }
+  const words = (p.hook + ' ' + p.body).trim().split(/\s+/).length;
+  const [lo, hi] = p.platform === 'linkedin' ? [80, 200] : [40, 120];
+  return `<span class="meter ${words > hi ? 'over' : ''}">${words} words (aim ${lo}-${hi})</span>`;
+}
+
+function render() {
+  const { job, drafts, queue, config } = S;
+  $('#brandTitle').textContent = job.brand ? '· ' + job.brand : '';
+
+  $('#chips').innerHTML = [
+    `<span class="chip">${esc(config.model)}</span>`,
+    `<span class="chip">${esc(config.timezone)}</span>`,
+    `<span class="chip ${config.key_ok ? 'good' : 'bad'}">${config.key_ok ? 'API key set' : 'No API key'}</span>`,
+    `<span class="chip">Publisher: mock</span>`,
+  ].join('');
+
+  // steps
+  const decided = drafts.length && drafts.every((d) => d.status !== 'draft');
+  const scheduled = queue.length > 0;
+  const published = queue.some((q) => q.status === 'published');
+  const done = [drafts.length > 0 && !job.running, decided, scheduled, published];
+  const current = done.indexOf(false);
+  $('#steps').innerHTML = [['create', 'Brief'], ['review', 'Review'], ['schedule-sec', 'Schedule'], ['published', 'Publish']]
+    .map(([id, name], i) => `<a href="#${id}" class="${done[i] ? 'done' : i === current ? 'current' : ''}"><b>${done[i] ? '✓' : i + 1}</b>${name}</a>`).join('');
+
+  // job progress
+  $('#go').disabled = job.running;
+  $('#go').innerHTML = job.running ? '<span class="spinner"></span>Drafting…' : (drafts.length ? 'Draft a new week' : 'Draft 7 posts');
+  let jb = '';
+  if (job.running || job.log.length) {
+    const pct = Math.min(100, Math.round((drafts.length / 7) * 100));
+    jb += `<div class="progress"><b>${job.running ? '<span class="spinner"></span>Claude is writing' : 'Done'}: ${drafts.length} of 7 posts drafted</b>
+      <div class="bar"><i style="width:${pct}%"></i></div><pre>${esc(job.log.join('\n'))}</pre></div>`;
+  }
+  if (job.error) jb += `<div class="alert">${esc(job.error)}</div>`;
+  $('#jobBox').innerHTML = jb;
+  const pre = $('#jobBox pre'); if (pre) pre.scrollTop = pre.scrollHeight;
+
+  // review
+  const c = (s) => drafts.filter((d) => d.status === s).length;
+  $('#counts').innerHTML = drafts.length
+    ? `<span class="chip">${drafts.length} drafts</span><span class="chip good">${c('approved')} approved</span><span class="chip">${c('skipped')} skipped</span><span class="chip">${c('draft')} to review</span>`
+    : '';
+  $('#approveAll').disabled = !c('draft');
+  $('#drafts').innerHTML = drafts.length
+    ? `<div class="grid">${drafts.map(draftCard).join('')}</div>`
+    : `<div class="empty">Drafts appear here as Claude writes them.</div>`;
+
+  // queue
+  const qc = (s) => queue.filter((q) => q.status === s).length;
+  $('#qcounts').innerHTML = queue.length
+    ? `<span class="chip">${qc('scheduled')} scheduled</span><span class="chip good">${qc('published')} published</span>${qc('failed') ? `<span class="chip bad">${qc('failed')} failed</span>` : ''}`
+    : '';
+  $('#publishDue').disabled = $('#publishAll').disabled = !qc('scheduled');
+  $('#clearQueue').disabled = !queue.length;
+  $('#calLink').hidden = !S.calendar;
+  $('#calLink').href = '/output/' + S.calendar;
+  const next = queue.filter((q) => q.status === 'scheduled').map((q) => q.scheduled_at).sort()[0];
+  $('#schedLede').textContent = next
+    ? `Next post goes out ${dayLabel(next)} at ${next.slice(11, 16)} (${config.timezone}). Posts publish when you run "Publish due now" after their time.`
+    : 'Approved posts wait here until their time.';
+  const days = {};
+  queue.forEach((q) => (days[q.scheduled_at.slice(0, 10)] ||= []).push(q));
+  $('#queue').innerHTML = queue.length
+    ? `<div class="week">${Object.keys(days).sort().map((d) => `<div class="day"><h4>${dayLabel(d)}</h4>${days[d].map((q) => `
+        <div class="slot ${esc(q.platform)}" title="${esc(q.error || '')}"><div class="t">${time(q)} · ${NAMES[q.platform]}</div><span class="status ${esc(q.status)}">${esc(q.status)}</span><p>${esc(q.hook)}</p></div>`).join('')}</div>`).join('')}</div>`
+    : `<div class="empty">Nothing scheduled yet. Approve posts above and they appear here.</div>`;
+
+  // publish
+  $('#channels').innerHTML = Object.keys(NAMES).map((k) => {
+    const n = queue.filter((q) => q.platform === k && q.status === 'published').length;
+    return `<div class="channel ${k}"><b>${NAMES[k]}</b><span class="mode">Mock publisher · not connected</span>
+      <small>${n} post${n === 1 ? '' : 's'} published (mock). ${k === 'instagram' ? 'Needs a Business account + image.' : 'Connect the account later.'}</small></div>`;
+  }).join('');
+  $('#pcounts').innerHTML = qc('scheduled') ? `<span class="chip">${qc('scheduled')} waiting to publish</span>` : '';
+  const pub = queue.filter((q) => q.status === 'published' || q.status === 'failed');
+  $('#feed').innerHTML = pub.length
+    ? `<div class="feed">${pub.map(postCard).join('')}</div>`
+    : `<div class="empty">${qc('scheduled') ? 'Click "Publish everything now (demo)" to see each post the way its network would show it.' : 'Approve posts in step 2 first. Published posts show up here, the way each network would display them.'}</div>`;
+}
+
+function draftCard(p, i) {
+  const e = editing[i];
+  const decided = p.status !== 'draft';
+  let main;
+  if (e) {
+    main = `<label class="field">Hook<input type="text" data-edit="hook" data-i="${i}" value="${esc(e.hook)}"></label>
+      <label class="field">Body<textarea rows="8" data-edit="body" data-i="${i}">${esc(e.body)}</textarea></label>
+      <label class="field">Hashtags<input type="text" data-edit="tags" data-i="${i}" value="${esc(e.tags)}"></label>
+      <label class="check"><input type="checkbox" data-edit="cta" data-i="${i}" ${e.cta ? 'checked' : ''}>Add the booking button</label>
+      <div class="actions"><button class="btn small primary" data-act="save" data-i="${i}">Save</button><button class="btn small" data-act="cancel" data-i="${i}">Cancel</button></div>`;
+  } else {
+    main = `<h3>${esc(p.hook)}</h3><p class="body">${esc(p.body)}</p>
+      ${p.hashtags.length ? `<div class="tags">${esc(p.hashtags.map((h) => '#' + h.replace(/^#/, '')).join(' '))}</div>` : ''}
+      ${p.cta ? ctaButton(S.job.brand) : ''}
+      ${p.visual_idea ? `<div class="visual">Visual: ${esc(p.visual_idea)}</div>` : ''}
+      ${meter(p)}
+      ${rewriteOpen.has(i) ? `<div class="rewrite"><input type="text" id="fb${i}" placeholder="What should change? e.g. shorter, more practical"><button class="btn small primary" data-act="rewrite" data-i="${i}" ${busy.has(i) ? 'disabled' : ''}>${busy.has(i) ? '<span class="spinner"></span>Rewriting' : 'Rewrite'}</button></div>` : ''}
+      <div class="actions">${decided
+        ? `<button class="btn small" data-act="reset" data-i="${i}">Undo</button>`
+        : `<button class="btn small ok" data-act="approve" data-i="${i}">Approve</button>
+           <button class="btn small" data-act="edit" data-i="${i}">Edit</button>
+           <button class="btn small" data-act="toggleRewrite" data-i="${i}">Rewrite</button>
+           <button class="btn small bad" data-act="skip" data-i="${i}">Skip</button>`}</div>`;
+  }
+  return `<article class="card ${esc(p.platform)} ${esc(p.status)}">
+    <div class="card-top"><span class="pill">${NAMES[p.platform] || esc(p.platform)}</span><span>${dayLabel(p.day)} · ${time(p)}</span><span class="status ${esc(p.status)}">${esc(p.status)}</span></div>
+    ${p.pillar ? `<div class="pillar">${esc(p.pillar)}</div>` : ''}${main}</article>`;
+}
+
+function postCard(q) {
+  const img = q.platform === 'instagram' ? `<div class="img">${esc(q.visual_idea || 'Image goes here')}</div>` : '';
+  return `<article class="post ${esc(q.platform)}">
+    <div class="who"><div class="avatar">${esc(q.brand[0] || '?').toUpperCase()}</div><div><b>${esc(q.brand)}</b><small>${dayLabel(q.scheduled_at)} · ${time(q)}</small></div><span class="net">${NAMES[q.platform]}</span></div>
+    ${img}<div class="text">${esc(compose(q))}</div>
+    ${q.cta ? ctaButton(q.brand) + (q.platform === 'instagram' ? '<div class="cta-note">On Instagram the link goes in your bio; the caption says "Link in bio."</div>' : '') : ''}
+    <div class="id"><span>${esc(q.status === 'failed' ? 'Failed: ' + q.error : q.post_id || '')}</span><span>mock publish</span></div></article>`;
+}
+
+// ---- events
+document.addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-act]');
+  if (!b) return;
+  const i = Number(b.dataset.i), p = S.drafts[i];
+  switch (b.dataset.act) {
+    case 'approve':
+      return act(async () => {
+        await api(`/api/drafts/${i}`, { action: 'approve' });
+        toast(`Scheduled: ${NAMES[p.platform]}, ${dayLabel(p.day)} at ${time(p)}`);
+      });
+    case 'skip': case 'reset':
+      return act(() => api(`/api/drafts/${i}`, { action: b.dataset.act }));
+    case 'edit':
+      editing[i] = { hook: p.hook, body: p.body, tags: p.hashtags.map((h) => '#' + h.replace(/^#/, '')).join(' '), cta: !!p.cta };
+      return render();
+    case 'cancel':
+      delete editing[i]; return render();
+    case 'save': {
+      const e = editing[i]; delete editing[i];
+      return act(() => api(`/api/drafts/${i}`, { action: 'edit', hook: e.hook, body: e.body, hashtags: e.tags, cta: e.cta }));
+    }
+    case 'toggleRewrite':
+      rewriteOpen.has(i) ? rewriteOpen.delete(i) : rewriteOpen.add(i);
+      render(); const f = $('#fb' + i); if (f) f.focus(); return;
+    case 'rewrite': {
+      const feedback = $('#fb' + i).value.trim();
+      if (!feedback) return toast('Say what should change first.', true);
+      busy.add(i); render();
+      return act(async () => {
+        try { await api(`/api/drafts/${i}`, { action: 'rewrite', feedback }); rewriteOpen.delete(i); toast('Rewritten'); }
+        finally { busy.delete(i); }
+      });
+    }
+  }
+});
+
+const onEditInput = (ev) => {
+  const t = ev.target;
+  if (t.dataset.edit) editing[t.dataset.i][t.dataset.edit] = t.type === 'checkbox' ? t.checked : t.value;
+};
+document.addEventListener('input', onEditInput);
+document.addEventListener('change', onEditInput);
+
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Enter' && ev.target.id?.startsWith('fb')) {
+    ev.target.parentElement.querySelector('[data-act=rewrite]').click();
+  }
+});
+
+document.querySelectorAll('.seg button').forEach((b) => b.addEventListener('click', () => {
+  mode = b.dataset.mode;
+  document.querySelectorAll('.seg button').forEach((x) => x.classList.toggle('on', x === b));
+  $('#briefBox').hidden = mode !== 'brief';
+  $('#urlBox').hidden = mode !== 'url';
+}));
+
+$('#useSample').addEventListener('click', () => { $('#brief').value = S.sample_brief; });
+
+$('#go').addEventListener('click', () => {
+  if (S.drafts.length && !confirm('Start a new week? Current drafts that are not scheduled will be replaced.')) return;
+  Object.keys(editing).forEach((k) => delete editing[k]);
+  rewriteOpen.clear();
+  act(() => api('/api/generate', {
+    brand: $('#brand').value, start: $('#start').value,
+    brief: mode === 'brief' ? $('#brief').value : '', url: mode === 'url' ? $('#url').value : '',
+  }));
+});
+
+$('#approveAll').addEventListener('click', () => act(async () => {
+  await api('/api/approve-all', {});
+  toast('All remaining posts approved and scheduled');
+  location.hash = 'schedule-sec';
+}));
+
+$('#publishDue').addEventListener('click', () => act(async () => {
+  const r = await api('/api/publish', { all: false });
+  toast(r.published || r.failed ? `${r.published} published${r.failed ? `, ${r.failed} failed` : ''}` : 'Nothing is due yet. Use "Publish everything now" for the demo.');
+}));
+
+$('#publishAll').addEventListener('click', () => act(async () => {
+  const r = await api('/api/publish', { all: true });
+  toast(`${r.published} published${r.failed ? `, ${r.failed} failed` : ''}`);
+  location.hash = 'published';
+}));
+
+$('#clearQueue').addEventListener('click', () => {
+  if (confirm('Remove every post from the schedule queue?')) act(() => api('/api/clear-queue', {}));
+});
+
+refresh();
+</script>
+</body>
+</html>

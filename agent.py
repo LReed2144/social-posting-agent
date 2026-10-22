@@ -1,0 +1,635 @@
+"""Social Posting Agent — turns a brief or URL into a week of on-brand social posts.
+
+Usage:
+    python agent.py --brand accendra --brief "We just launched our AI audit"
+    python agent.py --brand accendra --url https://accendra.io/blog/some-post
+    python agent.py --brand accendra --brief-file samples/brief.txt --start 2026-10-26
+    python agent.py --dry-run          # checks files and tools, no API call
+    python agent.py --publish          # publish queued posts that are due
+    python agent.py --publish-all      # demo: publish the whole queue now
+    python agent.py --serve            # dashboard at http://localhost:8000
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import html
+import json
+import os
+import re
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+ROOT = Path(__file__).parent
+BRANDS_DIR = ROOT / "brands"
+OUTPUT_DIR = ROOT / "output"
+QUEUE_FILE = OUTPUT_DIR / "queue.json"
+PUBLISH_LOG = OUTPUT_DIR / "published.log"
+SESSION_FILE = OUTPUT_DIR / "session.json"  # the dashboard's current week of drafts
+SYSTEM_PROMPT = (ROOT / "prompts" / "system.md").read_text(encoding="utf-8")
+MODEL = os.getenv("MODEL", "claude-opus-5-5")
+TIMEZONE = os.getenv("TIMEZONE", "Europe/Madrid")
+MAX_TURNS = 20
+X_LIMIT = 280
+POST_TIMES = {"linkedin": "08:30", "instagram": "18:00", "x": "12:00"}  # local time per platform
+
+DRAFTS: list[dict] = []  # filled by the save_post tool
+
+# ---------------------------------------------------------------- tools
+
+TOOLS = [
+    {
+        "name": "fetch_source",
+        "description": "Fetch a web page (blog post, event page, article) and return its readable text. "
+                       "Use this when the user gives a URL as the source material.",
+        "input_schema": {
+            "type": "object",
+            "properties": {"url": {"type": "string", "description": "Full http(s) URL"}},
+            "required": ["url"],
+        },
+    },
+    {
+        "name": "load_brand_voice",
+        "description": "Load the brand voice guide for a brand: audience, tone, do/don't rules, "
+                       "hashtags and call to action. Always call this before drafting.",
+        "input_schema": {
+            "type": "object",
+            "properties": {"brand": {"type": "string", "description": "Brand slug, e.g. 'accendra'"}},
+            "required": ["brand"],
+        },
+    },
+    {
+        "name": "save_post",
+        "description": "Save ONE drafted post to the week's content calendar. Call once per post.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "day": {"type": "string", "description": "ISO date, YYYY-MM-DD"},
+                "platform": {"type": "string", "enum": ["linkedin", "instagram", "x"]},
+                "pillar": {"type": "string", "description": "Content pillar from the brand guide"},
+                "hook": {"type": "string", "description": "First line, written to stop the scroll"},
+                "body": {"type": "string", "description": "Full post text after the hook, with line breaks"},
+                "hashtags": {"type": "array", "items": {"type": "string"}},
+                "visual_idea": {"type": "string", "description": "One line describing the image or carousel"},
+                "cta": {"type": "boolean", "description": "True if this post ends with the brand's call to action. "
+                        "The booking link is attached automatically; never put a URL in the text."},
+            },
+            "required": ["day", "platform", "hook", "body"],
+        },
+    },
+]
+
+
+def fetch_source(url: str) -> str:
+    import httpx
+
+    if not url.startswith(("http://", "https://")):
+        return "Error: URL must start with http:// or https://"
+    r = httpx.get(url, follow_redirects=True, timeout=20,
+                  headers={"User-Agent": "Mozilla/5.0 (social-posting-agent)"})
+    r.raise_for_status()
+    return html_to_text(r.text)[:15000]
+
+
+def html_to_text(raw: str) -> str:
+    raw = re.sub(r"(?is)<(script|style|nav|footer|header|svg).*?</\1>", " ", raw)
+    raw = re.sub(r"(?s)<[^>]+>", " ", raw)
+    return re.sub(r"\s+", " ", html.unescape(raw)).strip()
+
+
+def brand_path(brand: str) -> Path:
+    return BRANDS_DIR / (re.sub(r"[^a-z0-9-]", "", brand.lower().replace(" ", "-")) + ".md")
+
+
+def brand_cta(brand: str) -> tuple[str, str]:
+    """(label, url) from the brand guide's Call to action section; url is '' when there's no link."""
+    path = brand_path(brand)
+    m = re.search(r"## Call to action\s*\n(.+)", path.read_text(encoding="utf-8")) if path.exists() else None
+    line = m.group(1).strip() if m else ""
+    url = re.search(r"https?://\S+", line)
+    label = line.split(":")[0].strip() if ":" in line else "Book a call"
+    return label, url.group(0) if url else ""
+
+
+def load_brand_voice(brand: str) -> str:
+    path = brand_path(brand)
+    if not path.exists():
+        available = ", ".join(p.stem for p in BRANDS_DIR.glob("*.md") if p.stem != "_template")
+        return f"No brand file for '{brand}'. Available brands: {available}"
+    text = path.read_text(encoding="utf-8")
+    url = brand_cta(brand)[1]
+    if url:  # the link is added as a button at publish time, so Claude never pastes it into a post
+        text = text.replace(url, "(added automatically as a button: set cta=true on the post, never write the link)")
+    return text
+
+
+def compose(post: dict) -> str:
+    """The exact text that goes out on the platform."""
+    text = post["hook"] + "\n\n" + post["body"]
+    if post["hashtags"]:
+        text += "\n\n" + " ".join("#" + h.lstrip("#") for h in post["hashtags"])
+    return text
+
+
+def x_length(post: dict) -> int:
+    return len(compose(post)) + (25 if post.get("cta") else 0)  # X counts every link as 23 characters
+
+
+def publish_text(post: dict) -> str:
+    """compose() plus the booking link, in the form each network accepts links."""
+    url = brand_cta(post["brand"])[1] if post.get("cta") else ""
+    if not url:
+        return compose(post)
+    return compose(post) + "\n\n" + ("Link in bio." if post["platform"] == "instagram" else url)
+
+
+def scheduled_at(day: str, platform: str) -> str:
+    when = dt.datetime.fromisoformat(f"{day}T{POST_TIMES[platform]}")
+    return when.replace(tzinfo=ZoneInfo(TIMEZONE)).isoformat()
+
+
+def save_post(day, platform, hook, body, pillar="", hashtags=None, visual_idea="", cta=False) -> str:
+    if platform not in POST_TIMES:
+        return f"Error: platform must be one of {', '.join(POST_TIMES)}"
+    try:
+        dt.date.fromisoformat(day)
+    except ValueError:
+        return f"Error: day '{day}' is not a YYYY-MM-DD date"
+    post = {
+        "day": day, "platform": platform, "pillar": pillar, "hook": hook.strip(),
+        "body": body.strip(), "hashtags": hashtags or [], "visual_idea": visual_idea,
+        "scheduled_at": scheduled_at(day, platform), "cta": bool(cta), "status": "draft",
+    }
+    if platform == "x" and x_length(post) > X_LIMIT:
+        return f"Error: X post is {x_length(post)} characters (hook + body + hashtags + link); cut it under {X_LIMIT}. Not saved."
+    DRAFTS.append(post)
+    return f"Saved post {len(DRAFTS)} ({platform}, {day})."
+
+
+HANDLERS = {"fetch_source": fetch_source, "load_brand_voice": load_brand_voice, "save_post": save_post}
+
+# ---------------------------------------------------------------- agent loop
+
+
+def run_agent(client, brand: str, brief: str, url: str | None, start: dt.date, log=print) -> str:
+    days = [(start + dt.timedelta(days=i)).isoformat() for i in range(7)]
+    source = f"Source URL: {url}" if url else f"Brief:\n{brief}"
+    messages = [{
+        "role": "user",
+        "content": f"Brand: {brand}\nWeek: {days[0]} to {days[-1]} (one post per day: {', '.join(days)})\n\n{source}",
+    }]
+
+    for _ in range(MAX_TURNS):
+        resp = client.messages.create(
+            model=MODEL, max_tokens=8000, system=SYSTEM_PROMPT, tools=TOOLS, messages=messages,
+        )
+        messages.append({"role": "assistant", "content": resp.content})
+        if resp.stop_reason != "tool_use":
+            return "".join(b.text for b in resp.content if b.type == "text")
+
+        results = []
+        for block in resp.content:
+            if block.type != "tool_use":
+                continue
+            arg = next(iter(block.input.values()), "") if block.input else ""
+            log(f"  -> {block.name}({str(arg)[:60]})")
+            try:
+                out = HANDLERS[block.name](**block.input)
+                is_error = out.startswith("Error")
+            except Exception as e:  # report tool errors back to Claude instead of crashing
+                out, is_error = f"Error: {e}", True
+            results.append({"type": "tool_result", "tool_use_id": block.id,
+                            "content": out, "is_error": is_error})
+        messages.append({"role": "user", "content": results})
+    return "Stopped: hit the turn limit."
+
+
+def rewrite_post(client, brand_voice: str, post: dict, feedback: str) -> dict:
+    prompt = (
+        f"Brand voice guide:\n{brand_voice}\n\nRewrite this {post['platform']} post using the feedback. "
+        f"Return ONLY JSON with keys hook, body, hashtags.\n\nPost:\n{json.dumps(post, indent=2)}\n\n"
+        f"Feedback: {feedback}"
+    )
+    resp = client.messages.create(model=MODEL, max_tokens=2000,
+                                  messages=[{"role": "user", "content": prompt}])
+    text = "".join(b.text for b in resp.content if b.type == "text")
+    match = re.search(r"\{.*\}", text, re.S)
+    try:
+        new = json.loads(match.group(0)) if match else None
+    except json.JSONDecodeError:
+        new = None
+    if not isinstance(new, dict):
+        print("  (couldn't parse the rewrite, keeping the original)")
+        return post
+    return {**post, **{k: v for k, v in new.items() if k in ("hook", "body", "hashtags")}}
+
+# ---------------------------------------------------------------- approval step
+
+
+def show(i: int, post: dict) -> None:
+    print("\n" + "=" * 70)
+    when = post["scheduled_at"][11:16]
+    print(f"[{i}/{len(DRAFTS)}] {post['day']} {when}  {post['platform'].upper()}  {post.get('pillar', '')}")
+    print("-" * 70)
+    print(post["hook"] + "\n\n" + post["body"])
+    if post["hashtags"]:
+        print("\n" + " ".join("#" + h.lstrip("#") for h in post["hashtags"]))
+    if post.get("visual_idea"):
+        print(f"\n[visual] {post['visual_idea']}")
+
+
+def review(client, brand_voice: str) -> None:
+    for i, post in enumerate(DRAFTS, 1):
+        while True:
+            show(i, post)
+            choice = input("\n(a)pprove  (e)dit  (r)ewrite with feedback  (s)kip  > ").strip().lower()
+            if choice == "a":
+                post["status"] = "approved"
+                break
+            if choice == "s":
+                post["status"] = "skipped"
+                break
+            if choice == "e":
+                new = input("New hook (blank keeps it): ").strip()
+                if new:
+                    post["hook"] = new
+                new = input("New body (one line, use \\n for breaks; blank keeps it): ").strip()
+                if new:
+                    post["body"] = new.replace("\\n", "\n")
+                new = input("New hashtags (space separated; blank keeps them): ").strip()
+                if new:
+                    post["hashtags"] = [h.lstrip("#") for h in new.split()]
+            if post["platform"] == "x" and x_length(post) > X_LIMIT:
+                print(f"  ! X post is {x_length(post)} characters, over the {X_LIMIT} limit")
+            elif choice == "r":
+                fb = input("What should change? ").strip()
+                if fb:
+                    post.update(rewrite_post(client, brand_voice, post, fb))
+        DRAFTS[i - 1] = post
+
+# ---------------------------------------------------------------- output
+
+
+def save_calendar(brand: str, start: dt.date) -> Path:
+    OUTPUT_DIR.mkdir(exist_ok=True)
+    stem = OUTPUT_DIR / f"{brand}-{start.isoformat()}"
+    keep = [p for p in DRAFTS if p["status"] != "skipped"]
+
+    stem.with_suffix(".json").write_text(json.dumps(keep, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    md = [f"# {brand} content calendar, week of {start.isoformat()}\n"]
+    for p in keep:
+        tags = " ".join("#" + h.lstrip("#") for h in p["hashtags"])
+        md.append(f"## {p['day']} {p['scheduled_at'][11:16]} · {p['platform']} · {p['status']}\n\n"
+                  f"**{p['hook']}**\n\n{p['body']}\n\n{tags}\n\n"
+                  f"_Visual: {p.get('visual_idea', '')}_\n")
+    stem.with_suffix(".md").write_text("\n".join(md), encoding="utf-8")
+
+    cards = "".join(
+        f"<article class='{html.escape(p['platform'])}'><header><b>{html.escape(p['day'])} {p['scheduled_at'][11:16]}</b>"
+        f"<span>{html.escape(p['platform'])} · {html.escape(p['status'])}</span></header>"
+        f"<h3>{html.escape(p['hook'])}</h3><p>{html.escape(p['body']).replace(chr(10), '<br>')}</p>"
+        f"<footer>{html.escape(' '.join('#' + h.lstrip('#') for h in p['hashtags']))}</footer>"
+        f"<small>{html.escape(p.get('visual_idea', ''))}</small></article>"
+        for p in keep
+    )
+    page = f"""<!doctype html><html><head><meta charset='utf-8'><title>{html.escape(brand)} calendar</title>
+<style>body{{font-family:system-ui,sans-serif;background:#f6f3ef;margin:0;padding:32px;color:#1d1a17}}
+h1{{font-weight:600}}main{{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}}
+article{{background:#fff;border-radius:12px;padding:18px;border-top:4px solid #c2410c}}
+article.instagram{{border-color:#9d174d}}article.x{{border-color:#1d1a17}}
+header{{display:flex;justify-content:space-between;font-size:13px;color:#6b6259}}
+h3{{font-size:16px;margin:12px 0 8px}}p{{font-size:14px;line-height:1.5}}
+footer{{font-size:13px;color:#c2410c}}small{{display:block;margin-top:8px;color:#6b6259}}
+a.back{{display:inline-block;background:#fff;border:1px solid #e6dfd6;border-radius:10px;padding:9px 16px;
+color:#1d1a17;text-decoration:none;font-weight:600}}a.back:hover{{border-color:#1d1a17}}</style></head>
+<body><a class='back' href='/#schedule-sec'>&larr; Back to dashboard</a>
+<script>if(location.protocol==='file:')document.querySelector('a.back').hidden=true</script>
+<h1>{html.escape(brand)} · week of {start.isoformat()}</h1><main>{cards}</main></body></html>"""
+    stem.with_suffix(".html").write_text(page, encoding="utf-8")
+    return stem
+
+# ---------------------------------------------------------------- scheduling + publishing
+
+
+def load_queue() -> list[dict]:
+    return json.loads(QUEUE_FILE.read_text(encoding="utf-8")) if QUEUE_FILE.exists() else []
+
+
+def save_queue(queue: list[dict]) -> None:
+    OUTPUT_DIR.mkdir(exist_ok=True)
+    QUEUE_FILE.write_text(json.dumps(queue, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def slot(post: dict, brand: str) -> tuple:
+    return brand, post["scheduled_at"], post["platform"]
+
+
+def schedule(brand: str) -> int:
+    """Sync the queue with DRAFTS: approved posts are scheduled, any other draft is taken off.
+    Posts that already went out are left alone."""
+    queue = load_queue()
+    published = {slot(q, q["brand"]) for q in queue if q["status"] == "published"}
+    drafted = {slot(p, brand) for p in DRAFTS}
+    queue = [q for q in queue if slot(q, q["brand"]) not in drafted or slot(q, q["brand"]) in published]
+    approved = [{**p, "brand": brand, "status": "scheduled"} for p in DRAFTS
+                if p["status"] == "approved" and slot(p, brand) not in published]
+    save_queue(sorted(queue + approved, key=lambda q: q["scheduled_at"]))
+    return len(approved)
+
+
+class MockPublisher:
+    """Stands in for a real scheduler (Buffer, Ayrshare) until the social accounts exist.
+    A real publisher only needs the same publish(post) -> post_id method."""
+
+    name = "mock"
+
+    def publish(self, post: dict) -> str:
+        text = publish_text(post)
+        if post["platform"] == "x" and x_length(post) > X_LIMIT:
+            raise ValueError(f"X post is {x_length(post)} characters, over {X_LIMIT}")
+        if post["platform"] == "instagram" and not post.get("image"):
+            print("  note: Instagram needs an image; using the visual idea as a placeholder")
+        post_id = f"mock-{post['platform']}-{post['scheduled_at'][:16].replace(':', '')}"
+        with PUBLISH_LOG.open("a", encoding="utf-8") as log:
+            log.write(f"--- {dt.datetime.now().isoformat(timespec='seconds')} {post_id}\n{text}\n\n")
+        return post_id
+
+
+def publish(publisher, everything: bool) -> None:
+    queue = load_queue()
+    now = dt.datetime.now(ZoneInfo(TIMEZONE))
+    due = [q for q in queue if q["status"] == "scheduled"
+           and (everything or dt.datetime.fromisoformat(q["scheduled_at"]) <= now)]
+    if not due:
+        upcoming = [q["scheduled_at"] for q in queue if q["status"] == "scheduled"]
+        print(f"Nothing due. Next post: {min(upcoming)}" if upcoming else "No scheduled posts in the queue.")
+        return
+    for post in due:
+        label = {"linkedin": "LinkedIn", "instagram": "Instagram", "x": "X"}[post["platform"]]
+        print("\n" + "=" * 70 + f"\n{label}  ·  {post['scheduled_at'][:16].replace('T', ' ')}  ·  {post['brand']}\n" + "-" * 70)
+        print(publish_text(post))
+        try:
+            post["post_id"] = publisher.publish(post)
+            post["status"] = "published"
+            print(f"\n  published via {publisher.name}: {post['post_id']}")
+        except Exception as e:  # one bad post shouldn't stop the rest
+            post["status"], post["error"] = "failed", str(e)
+            print(f"\n  FAILED: {e}")
+        save_queue(queue)
+    done = sum(q["status"] == "published" for q in due)
+    print(f"\n{done}/{len(due)} published. Log: {PUBLISH_LOG}")
+    return due
+
+# ---------------------------------------------------------------- dashboard (localhost)
+
+JOB = {"running": False, "log": [], "error": "", "summary": "", "brand": "", "start": ""}
+
+
+def key_ok() -> bool:
+    key = os.getenv("ANTHROPIC_API_KEY", "")
+    return key.startswith("sk-ant-") and "your-key-here" not in key
+
+
+def api_message(e: Exception) -> str:
+    body = getattr(e, "body", None)
+    if isinstance(body, dict) and isinstance(body.get("error"), dict):
+        return body["error"].get("message", str(e))
+    return getattr(e, "message", str(e))
+
+
+def generate_job(brand: str, brief: str, url: str | None, start: dt.date) -> None:
+    import anthropic
+
+    try:
+        JOB["summary"] = run_agent(anthropic.Anthropic(), brand, brief, url, start, log=JOB["log"].append)
+    except Exception as e:  # shown in the dashboard instead of killing the server
+        JOB["error"] = api_message(e)
+    finally:
+        JOB["running"] = False
+        save_session()
+
+
+def save_session() -> None:
+    """Persist the week being reviewed so restarting the dashboard doesn't lose the drafts."""
+    OUTPUT_DIR.mkdir(exist_ok=True)
+    SESSION_FILE.write_text(json.dumps({"brand": JOB["brand"], "start": JOB["start"], "drafts": DRAFTS},
+                                       indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def load_session() -> None:
+    if SESSION_FILE.exists():
+        saved = json.loads(SESSION_FILE.read_text(encoding="utf-8"))
+        JOB.update(brand=saved["brand"], start=saved["start"])
+        DRAFTS[:] = saved["drafts"]
+
+
+def sync_schedule() -> None:
+    """Keep the queue and the calendar files in step with the drafts after every review action."""
+    save_calendar(JOB["brand"], dt.date.fromisoformat(JOB["start"]))
+    schedule(JOB["brand"])
+    save_session()
+
+
+def dashboard_state() -> dict:
+    brands = sorted(p.stem for p in BRANDS_DIR.glob("*.md") if p.stem != "_template")
+    calendar = f"{JOB['brand']}-{JOB['start']}.html"
+    return {
+        "config": {"model": MODEL, "timezone": TIMEZONE, "key_ok": key_ok(), "post_times": POST_TIMES},
+        "brands": brands,
+        "ctas": {b: dict(zip(("label", "url"), brand_cta(b))) for b in brands},
+        "calendar": calendar if (OUTPUT_DIR / calendar).exists() else "",
+        "next_monday": next_monday().isoformat(),
+        "sample_brief": (ROOT / "samples" / "brief.txt").read_text(encoding="utf-8"),
+        "job": JOB, "drafts": DRAFTS, "queue": load_queue(), "x_limit": X_LIMIT,
+    }
+
+
+def dashboard_action(path: str, data: dict) -> dict:
+    if path == "/api/generate":
+        if JOB["running"]:
+            raise ValueError("Already drafting, wait for it to finish.")
+        if not key_ok():
+            raise ValueError("No API key. In .env the line must read ANTHROPIC_API_KEY=sk-ant-...")
+        brief, url = data.get("brief", "").strip(), data.get("url", "").strip() or None
+        if not (brief or url):
+            raise ValueError("Add a brief or a URL.")
+        start = dt.date.fromisoformat(data.get("start") or next_monday().isoformat())
+        DRAFTS.clear()
+        JOB.update(running=True, log=[], error="", summary="", brand=data.get("brand", "accendra"),
+                   start=start.isoformat())
+        threading.Thread(target=generate_job, args=(JOB["brand"], brief, url, start), daemon=True).start()
+        return {"ok": True}
+
+    if m := re.fullmatch(r"/api/drafts/(\d+)", path):
+        i = int(m.group(1))
+        if i >= len(DRAFTS):
+            raise ValueError("No such draft.")
+        post, action = DRAFTS[i], data.get("action")
+        if action in ("approve", "skip", "reset"):
+            post["status"] = {"approve": "approved", "skip": "skipped", "reset": "draft"}[action]
+        elif action == "edit":
+            post["hook"], post["body"] = data["hook"].strip(), data["body"].strip()
+            post["hashtags"] = [h.lstrip("#") for h in data.get("hashtags", "").split()]
+            post["cta"] = bool(data.get("cta"))
+        elif action == "rewrite":
+            import anthropic
+
+            post.update(rewrite_post(anthropic.Anthropic(), load_brand_voice(JOB["brand"]), post, data["feedback"]))
+        else:
+            raise ValueError(f"Unknown action '{action}'.")
+        sync_schedule()
+        return {"ok": True}
+
+    if path == "/api/approve-all":
+        for p in DRAFTS:
+            if p["status"] == "draft":
+                p["status"] = "approved"
+        sync_schedule()
+        return {"ok": True}
+
+    if path == "/api/publish":
+        due = publish(MockPublisher(), everything=bool(data.get("all")))
+        return {"published": sum(p["status"] == "published" for p in due or []),
+                "failed": sum(p["status"] == "failed" for p in due or [])}
+
+    if path == "/api/clear-queue":
+        save_queue([])
+        return {"ok": True}
+
+    raise LookupError(path)
+
+
+class Dashboard(BaseHTTPRequestHandler):
+    def log_message(self, *args) -> None:  # keep the terminal quiet
+        pass
+
+    def send(self, body: bytes, ctype: str, code: int = 200) -> None:
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_json(self, data, code: int = 200) -> None:
+        self.send(json.dumps(data, ensure_ascii=False).encode(), "application/json", code)
+
+    def do_GET(self) -> None:
+        if self.path == "/":
+            self.send((ROOT / "dashboard.html").read_bytes(), "text/html; charset=utf-8")
+        elif self.path == "/api/state":
+            self.send_json(dashboard_state())
+        elif (m := re.fullmatch(r"/output/([\w.-]+\.html)", self.path)) and (OUTPUT_DIR / m.group(1)).exists():
+            self.send((OUTPUT_DIR / m.group(1)).read_bytes(), "text/html; charset=utf-8")
+        else:
+            self.send_json({"error": "Not found"}, 404)
+
+    def do_POST(self) -> None:
+        try:
+            raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            self.send_json(dashboard_action(self.path, json.loads(raw or b"{}")))
+        except LookupError:
+            self.send_json({"error": "Not found"}, 404)
+        except (ValueError, KeyError) as e:
+            self.send_json({"error": str(e)}, 400)
+        except Exception as e:  # API errors (credits, auth) go to the page, not a crash
+            self.send_json({"error": api_message(e)}, 502)
+
+
+def serve(port: int) -> None:
+    import webbrowser
+
+    load_session()
+    if DRAFTS:
+        sync_schedule()
+    server = ThreadingHTTPServer(("127.0.0.1", port), Dashboard)
+    url = f"http://localhost:{port}"
+    print(f"Dashboard running at {url}  (Ctrl+C to stop)")
+    webbrowser.open(url)
+    server.serve_forever()
+
+# ---------------------------------------------------------------- main
+
+
+def next_monday() -> dt.date:
+    today = dt.date.today()
+    return today + dt.timedelta(days=(7 - today.weekday()) % 7 or 7)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--brand", default="accendra")
+    ap.add_argument("--brief")
+    ap.add_argument("--brief-file")
+    ap.add_argument("--url")
+    ap.add_argument("--start", help="Week start date YYYY-MM-DD (default: next Monday)")
+    ap.add_argument("--no-review", action="store_true", help="Skip the approval step")
+    ap.add_argument("--dry-run", action="store_true", help="Check setup without calling the API")
+    ap.add_argument("--publish", action="store_true", help="Publish queued posts that are due")
+    ap.add_argument("--publish-all", action="store_true", help="Demo: publish every queued post now")
+    ap.add_argument("--serve", action="store_true", help="Run the dashboard on localhost")
+    ap.add_argument("--port", type=int, default=8000)
+    args = ap.parse_args()
+
+    if args.serve:
+        serve(args.port)
+        return
+    if args.publish or args.publish_all:
+        publish(MockPublisher(), everything=args.publish_all)
+        return
+
+    start = dt.date.fromisoformat(args.start) if args.start else next_monday()
+    brief = args.brief or (Path(args.brief_file).read_text(encoding="utf-8") if args.brief_file else "")
+
+    if args.dry_run:
+        print(f"Model: {MODEL}")
+        print(f"System prompt: {len(SYSTEM_PROMPT)} chars")
+        print(f"Brand '{args.brand}': {load_brand_voice(args.brand)[:80]!r}...")
+        print(f"Tools: {', '.join(t['name'] for t in TOOLS)}")
+        print(f"Week starts: {start}")
+        print("API key set:", key_ok())
+        return
+
+    if not (brief or args.url):
+        sys.exit("Give a --brief, --brief-file or --url.")
+    if not key_ok():
+        sys.exit("No API key found. In .env the line must read ANTHROPIC_API_KEY=sk-ant-... (with the = sign).")
+
+    import anthropic
+
+    client = anthropic.Anthropic()
+    print(f"Drafting a week of posts for {args.brand} with {MODEL}...")
+    summary = run_agent(client, args.brand, brief, args.url, start)
+    print("\n" + summary)
+
+    if not DRAFTS:
+        sys.exit("No posts were saved.")
+    if not args.no_review:
+        review(client, load_brand_voice(args.brand))
+    stem = save_calendar(args.brand, start)
+    approved = schedule(args.brand)
+    print(f"\n{approved}/{len(DRAFTS)} approved and scheduled ({TIMEZONE}). Saved {stem}.md / .json / .html")
+    if approved:
+        print("Run `python agent.py --publish-all` to publish the queue now (mock).")
+
+
+if __name__ == "__main__":
+    try:
+        from dotenv import load_dotenv
+        load_dotenv(ROOT / ".env")
+    except ImportError:
+        pass
+    MODEL = os.getenv("MODEL", MODEL)
+    TIMEZONE = os.getenv("TIMEZONE", TIMEZONE)
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit("\nStopped.")
+    except Exception as e:
+        if type(e).__module__.startswith("anthropic"):  # API/auth errors: one readable line, no traceback
+            sys.exit(f"Anthropic API error: {api_message(e)}")
+        raise

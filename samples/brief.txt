@@ -1,0 +1,7 @@
+Accendra is launching a free AI operations assessment for service businesses.
+
+How it works: a business owner chats with the assessment agent on accendra.io for about five minutes. It asks about their day-to-day operations (bookings, follow-ups, intake forms, billing, reviews), spots the manual work that eats the most time, and suggests which tasks could be automated first. At the end it books a 30-minute call with Lyndsey and passes along everything from the chat, so the owner never has to repeat themselves.
+
+Who it's for: med spas, home health agencies, dental offices, HVAC companies, cleaning services and other small service businesses.
+
+Why we built it: most owners know they're losing hours to admin but don't know where to start with AI. The assessment gives them a concrete starting point in five minutes.
