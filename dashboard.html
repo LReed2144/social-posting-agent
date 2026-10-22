@@ -66,7 +66,7 @@
   .flow div:nth-child(2) { margin-left: 18px; } .flow div:nth-child(3) { margin-left: 36px; } .flow div:nth-child(4) { margin-left: 54px; }
 
   /* ---- pipeline steps */
-  nav.steps { position: sticky; top: 12px; z-index: 5; display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 8px 0 28px; padding: 6px; background: rgba(2, 6, 23, .72); border: 1px solid var(--line); border-radius: 18px; backdrop-filter: blur(14px); }
+  nav.steps { position: sticky; top: 12px; z-index: 5; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 8px 0 28px; padding: 6px; background: rgba(2, 6, 23, .72); border: 1px solid var(--line); border-radius: 18px; backdrop-filter: blur(14px); }
   nav.steps a { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 13px; text-decoration: none; color: var(--muted); font-weight: 600; font-size: 15px; transition: background .2s, color .2s; }
   nav.steps a:hover { background: rgba(148, 163, 184, .08); color: var(--ink); }
   nav.steps b { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line-2); color: var(--muted); font: 600 13px/1 var(--mono); flex: none; }
@@ -222,6 +222,17 @@
   #toast.show { opacity: 1; transform: translate(-50%, 0); }
   #toast.err { border-color: rgba(248, 113, 113, .6); color: #fecaca; }
 
+  /* ---- views */
+  nav.views { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--line-2); border-radius: 14px; background: rgba(2, 6, 23, .6); backdrop-filter: blur(10px); }
+  nav.views button { display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; color: var(--muted); font: 600 15px/1 var(--sans); padding: 10px 18px; border-radius: 10px; cursor: pointer; transition: all .2s; }
+  nav.views button:hover { color: var(--ink); }
+  nav.views button.on { background: var(--grad); color: #fff; box-shadow: 0 6px 20px -6px rgba(33, 79, 234, .9); }
+  nav.views .count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px; background: var(--warn); color: #1d1a17; font: 700 12px/20px var(--mono); text-align: center; }
+  .hero.solo { grid-template-columns: 1fr; padding: 48px 0 28px; }
+  .hero.solo h2 { font-size: clamp(34px, 4.4vw, 54px); }
+  .toolbar h2.in { margin: 0; font: 600 26px/1.2 var(--display); letter-spacing: -.02em; }
+  [hidden] { display: none !important; }
+
   /* ---- studio */
   h3.sub { margin: 0; font: 600 18px/1.2 var(--display); letter-spacing: -.01em; }
   .cast-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px; margin-bottom: 16px; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: rgba(2, 6, 23, .5); }
@@ -243,7 +254,7 @@
   .reel-tabs button i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--plat); margin-right: 7px; box-shadow: 0 0 8px var(--plat); }
   .reel-tabs .instagram { --plat: var(--instagram); } .reel-tabs .tiktok { --plat: var(--tiktok); }
   .reel-wrap { display: grid; grid-template-columns: 300px 1fr; gap: 26px; align-items: start; }
-  .phone-col { position: sticky; top: 96px; display: flex; flex-direction: column; gap: 12px; }
+  .phone-col { position: sticky; top: 24px; display: flex; flex-direction: column; gap: 12px; }
   .phone { aspect-ratio: 9 / 16; border-radius: 30px; overflow: hidden; background: #000; border: 6px solid #1e293b; box-shadow: 0 30px 80px -30px rgba(33, 79, 234, .8), 0 0 0 1px rgba(107, 168, 255, .25); display: grid; place-items: center; text-align: center; color: var(--muted); font-size: 14px; padding: 0; }
   .phone video { width: 100%; height: 100%; object-fit: cover; display: block; }
   .phone .ph { padding: 24px; }
@@ -302,9 +313,14 @@
       <span class="sep"></span>
       <h1>Content Agent <span id="brandTitle"></span></h1>
     </div>
+    <nav class="views" aria-label="Views">
+      <button data-view="content" class="on">Content</button>
+      <button data-view="studio">Studio<span class="count" id="studioBadge" hidden></span></button>
+    </nav>
     <div class="chips" id="chips"></div>
   </header>
 
+<div id="viewContent">
   <div class="hero">
     <div>
       <span class="online"><i></i>Content intelligence online</span>
@@ -358,32 +374,6 @@
     <div id="drafts"></div>
   </section>
 
-  <section id="studio">
-    <h2>Studio</h2>
-    <p class="lede">Turn each Instagram and TikTok plan into a finished video. Scenes are generated with your cast; diagram, prompt and text cards render free on this computer. Edit any shot, re-render only that shot, then export.</p>
-    <div id="studioAlert"></div>
-    <div class="toolbar">
-      <h3 class="sub">Cast</h3>
-      <div class="row">
-        <button class="btn" id="castSuggest">Suggest a cast</button>
-        <button class="btn" id="castAddToggle">Add character</button>
-      </div>
-    </div>
-    <form id="castForm" class="cast-form" hidden>
-      <label class="field">Name<input type="text" name="name" required placeholder="Maya"></label>
-      <label class="field">Role<input type="text" name="role" placeholder="AI operations expert who explains things simply"></label>
-      <label class="field wide">Look<textarea name="look" rows="3" required placeholder="Early 30s, warm brown skin, short curly hair, navy blazer over a white tee, small gold hoops. Calm, sharp, friendly."></textarea></label>
-      <label class="field">Voice<input type="text" name="voice" placeholder="Warm, quick, a little dry"></label>
-      <div class="row"><button class="btn primary" type="submit">Save and draw</button><button class="btn" type="button" id="castCancel">Cancel</button></div>
-    </form>
-    <div id="cast"></div>
-    <div class="toolbar" style="margin-top:26px">
-      <h3 class="sub">Videos</h3>
-      <div class="reel-tabs" id="reelTabs"></div>
-    </div>
-    <div id="reel"></div>
-  </section>
-
   <section id="schedule-sec">
     <h2>Schedule</h2>
     <p class="lede" id="schedLede">Approved posts wait here until their time.</p>
@@ -410,6 +400,46 @@
     </div>
     <div id="feed"></div>
   </section>
+
+</div>
+
+<div id="viewStudio" hidden>
+  <div class="hero solo">
+    <div>
+      <span class="online"><i></i>Video studio</span>
+      <h2>Make the week's <em>videos</em>.</h2>
+      <p>Each Instagram and TikTok plan becomes a finished vertical video. Scenes are generated with your cast; diagram, prompt and text cards render free on this computer. Edit any shot, re-render only that shot, then export.</p>
+    </div>
+  </div>
+  <div id="studioAlert"></div>
+
+  <section id="cast-sec">
+    <div class="toolbar">
+      <h2 class="in">Cast</h2>
+      <div class="row">
+        <button class="btn" id="castSuggest">Suggest a cast</button>
+        <button class="btn" id="castAddToggle">Add character</button>
+      </div>
+    </div>
+    <p class="lede">Recurring AI characters. Every scene uses their reference picture, so the same faces show up week after week. Never a real person.</p>
+    <form id="castForm" class="cast-form" hidden>
+      <label class="field">Name<input type="text" name="name" required placeholder="Maya"></label>
+      <label class="field">Role<input type="text" name="role" placeholder="AI operations expert who explains things simply"></label>
+      <label class="field wide">Look<textarea name="look" rows="3" required placeholder="Early 30s, warm brown skin, short curly hair, navy blazer over a white tee, small gold hoops. Calm, sharp, friendly."></textarea></label>
+      <label class="field">Voice<input type="text" name="voice" placeholder="Warm, quick, a little dry"></label>
+      <div class="row"><button class="btn primary" type="submit">Save and draw</button><button class="btn" type="button" id="castCancel">Cancel</button></div>
+    </form>
+    <div id="cast"></div>
+  </section>
+
+  <section id="videos-sec">
+    <div class="toolbar">
+      <h2 class="in">Videos</h2>
+      <div class="reel-tabs" id="reelTabs"></div>
+    </div>
+    <div id="reel"></div>
+  </section>
+</div>
 
   <footer class="foot"><span>Accendra · Operational Intelligence for Service Businesses</span><span>accendra.io</span></footer>
 </div>
@@ -525,10 +555,13 @@ function render() {
   const scheduled = queue.length > 0;
   const published = queue.some((q) => q.status === 'published');
   const videos = drafts.filter((d) => VISUAL.includes(d.platform) && d.status !== 'skipped');
-  const filmed = videos.length > 0 && videos.every((d) => d.reel && !d.reel_stale);
-  const done = [drafts.length > 0 && !job.running, decided, filmed, scheduled, published];
+  const toExport = videos.filter((d) => !d.reel || d.reel_stale).length;
+  $('#studioBadge').hidden = !toExport;
+  $('#studioBadge').textContent = toExport;
+  $('#studioBadge').title = `${toExport} video${toExport === 1 ? '' : 's'} to export`;
+  const done = [drafts.length > 0 && !job.running, decided, scheduled, published];
   const current = done.indexOf(false);
-  $('#steps').innerHTML = [['create', 'Brief'], ['review', 'Review'], ['studio', 'Studio'], ['schedule-sec', 'Schedule'], ['published', 'Publish']]
+  $('#steps').innerHTML = [['create', 'Brief'], ['review', 'Review'], ['schedule-sec', 'Schedule'], ['published', 'Publish']]
     .map(([id, name], i) => `<a href="#${id}" class="${done[i] ? 'done' : i === current ? 'current' : ''}"><b>${done[i] ? '✓' : i + 1}</b>${name}</a>`).join('');
 
   // job progress
@@ -661,6 +694,20 @@ function postCard(q) {
     ${q.cta ? ctaButton(q.brand) + (VISUAL.includes(q.platform) ? `<div class="cta-note">On ${NAMES[q.platform]} the link goes in your bio; the caption says "Link in bio."</div>` : '') : ''}
     <div class="id"><span>${esc(q.status === 'failed' ? 'Failed: ' + q.error : q.post_id || '')}</span><span>mock publish</span></div></article>`;
 }
+
+// ---- views (Content | Studio)
+let view = 'content';
+function setView(v) {
+  view = v === 'studio' ? 'studio' : 'content';
+  $('#viewContent').hidden = view !== 'content';
+  $('#viewStudio').hidden = view !== 'studio';
+  document.querySelectorAll('nav.views button').forEach((b) => b.classList.toggle('on', b.dataset.view === view));
+  try { localStorage.setItem('cs_view', view); } catch (e) { /* storage blocked: the tab just won't be remembered */ }
+}
+document.querySelectorAll('nav.views button').forEach((b) => b.addEventListener('click', () => { setView(b.dataset.view); scrollTo({ top: 0 }); }));
+// links to a Content section (#review, #published...) always land on the Content view
+addEventListener('hashchange', () => { if (location.hash && location.hash !== '#studio') setView('content'); });
+try { setView(location.hash === '#studio' ? 'studio' : localStorage.getItem('cs_view') || 'content'); } catch (e) { setView('content'); }
 
 // ---- studio
 let reelSel = null;
@@ -822,7 +869,7 @@ document.addEventListener('click', (ev) => {
       return act(() => api(`/api/drafts/${i}`, { action: 'edit', hook: e.hook, body: e.body, hashtags: e.tags, cta: e.cta }));
     }
     case 'studio':
-      reelSel = i; render(); location.hash = 'studio'; return;
+      reelSel = i; setView('studio'); render(); scrollTo({ top: 0 }); return;
     case 'toggleRewrite':
       rewriteOpen.has(i) ? rewriteOpen.delete(i) : rewriteOpen.add(i);
       render(); const f = $('#fb' + i); if (f) f.focus(); return;
