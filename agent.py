@@ -35,9 +35,12 @@ MODEL = os.getenv("MODEL", "claude-opus-5-5")
 TIMEZONE = os.getenv("TIMEZONE", "Europe/Madrid")
 MAX_TURNS = 20
 X_LIMIT = 280
-POST_TIMES = {"linkedin": "08:30", "instagram": "18:00", "x": "12:00"}  # local time per platform
+POST_TIMES = {"linkedin": "08:30", "instagram": "18:00", "tiktok": "19:30", "x": "12:00"}  # local time per platform
+VISUAL = ("instagram", "tiktok")  # platforms where the video or images carry the post
+LABELS = {"linkedin": "LinkedIn", "instagram": "Instagram", "tiktok": "TikTok", "x": "X"}
 
 DRAFTS: list[dict] = []  # filled by the save_post tool
+IDEAS: list[dict] = []  # filled by the save_idea tool (news mode)
 
 # ---------------------------------------------------------------- tools
 
@@ -69,16 +72,68 @@ TOOLS = [
             "type": "object",
             "properties": {
                 "day": {"type": "string", "description": "ISO date, YYYY-MM-DD"},
-                "platform": {"type": "string", "enum": ["linkedin", "instagram", "x"]},
+                "platform": {"type": "string", "enum": ["linkedin", "instagram", "tiktok", "x"]},
                 "pillar": {"type": "string", "description": "Content pillar from the brand guide"},
                 "hook": {"type": "string", "description": "First line, written to stop the scroll"},
                 "body": {"type": "string", "description": "Full post text after the hook, with line breaks"},
                 "hashtags": {"type": "array", "items": {"type": "string"}},
                 "visual_idea": {"type": "string", "description": "One line describing the image or carousel"},
+                "format": {"type": "string", "enum": ["reel", "carousel"],
+                           "description": "Instagram/TikTok only: reel (short vertical video) or carousel (swipeable images)"},
+                "trend": {"type": "string", "description": "Instagram/TikTok only: the trending format this borrows "
+                          "and how it's adapted, one line"},
+                "media": {
+                    "type": "array",
+                    "description": "Instagram/TikTok only: the video's shots or the carousel's slides, in order. "
+                                   "Reels 3-8 shots, carousels 3-10 slides.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "visual": {"type": "string", "description": "What is on screen: shot, framing, action or slide design"},
+                            "on_screen_text": {"type": "string", "description": "Text overlay, max ~10 words"},
+                            "seconds": {"type": "integer", "description": "Reels only: shot length"},
+                            "diagram": {"type": "string", "description": "Optional: the diagram to draw or overlay, "
+                                        "as boxes and arrows, e.g. 'Missed call -> agent texts back -> booking'"},
+                            "prompt": {"type": "string", "description": "Optional: the exact prompt shown on screen"},
+                        },
+                        "required": ["visual", "on_screen_text"],
+                    },
+                },
+                "audio": {"type": "string", "description": "Reels only: what the presenter says (script or talking "
+                          "points), plus the style of trending sound if one is used"},
+                "idea": {"type": "integer", "description": "News mode only: the number of the idea this post comes from"},
                 "cta": {"type": "boolean", "description": "True if this post ends with the brand's call to action. "
                         "The booking link is attached automatically; never put a URL in the text."},
             },
             "required": ["day", "platform", "hook", "body"],
+        },
+    },
+]
+
+# News mode only: Claude researches the week itself, then saves its three ideas before the posts
+NEWS_TOOLS = [
+    {"type": "web_search_20260209", "name": "web_search", "max_uses": 15},
+    {
+        "name": "save_idea",
+        "description": "Save ONE of the week's three post ideas, each pegged to a different news story. "
+                       "Call this three times before saving any posts.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "number": {"type": "integer", "description": "1, 2 or 3"},
+                "title": {"type": "string", "description": "Working title / hook, one line"},
+                "kind": {"type": "string", "description": "Format, e.g. contrarian take, practical lesson, trend explainer"},
+                "news_peg": {"type": "string", "description": "What happened and when, 1-2 sentences"},
+                "news_date": {"type": "string", "description": "ISO date the news was published, YYYY-MM-DD"},
+                "source_url": {"type": "string", "description": "Link to the news source"},
+                "angle": {"type": "string", "description": "The opinionated take and what it means for people who "
+                          "build AI products, 2-3 sentences"},
+                "blog_headline": {"type": "string"},
+                "blog_sections": {"type": "array", "items": {"type": "string"}, "description": "4-6 section bullets"},
+                "blog_cta": {"type": "string", "description": "Suggested call to action for the blog/newsletter"},
+            },
+            "required": ["number", "title", "kind", "news_peg", "news_date", "source_url", "angle",
+                         "blog_headline", "blog_sections", "blog_cta"],
         },
     },
 ]
@@ -144,7 +199,7 @@ def publish_text(post: dict) -> str:
     url = brand_cta(post["brand"])[1] if post.get("cta") else ""
     if not url:
         return compose(post)
-    return compose(post) + "\n\n" + ("Link in bio." if post["platform"] == "instagram" else url)
+    return compose(post) + "\n\n" + ("Link in bio." if post["platform"] in VISUAL else url)
 
 
 def scheduled_at(day: str, platform: str) -> str:
@@ -152,7 +207,50 @@ def scheduled_at(day: str, platform: str) -> str:
     return when.replace(tzinfo=ZoneInfo(TIMEZONE)).isoformat()
 
 
-def save_post(day, platform, hook, body, pillar="", hashtags=None, visual_idea="", cta=False) -> str:
+def media_lines(post: dict) -> list[str]:
+    """The reel's shot list or the carousel's slides as plain lines, for every output format."""
+    if not post.get("media"):
+        return []
+    reel = post.get("format") == "reel"
+    lines = [f"{'Video' if reel else 'Carousel'}, {len(post['media'])} {'shots' if reel else 'slides'}"
+             + (f", {sum(m.get('seconds') or 0 for m in post['media'])}s" if reel else "")]
+    if post.get("trend"):
+        lines.append(f"Trend: {post['trend']}")
+    for n, m in enumerate(post["media"], 1):
+        secs = f" ({m['seconds']}s)" if reel and m.get("seconds") else ""
+        lines.append(f"{n}.{secs} {m['visual']} | Text: \"{m['on_screen_text']}\"")
+        if m.get("diagram"):
+            lines.append(f"   Diagram: {m['diagram']}")
+        if m.get("prompt"):
+            lines.append(f"   Prompt on screen: {m['prompt']}")
+    if reel and post.get("audio"):
+        lines.append(f"Script: {post['audio']}")
+    return lines
+
+
+def save_idea(number, title, kind, news_peg, news_date, source_url, angle,
+              blog_headline, blog_sections, blog_cta) -> str:
+    try:
+        published = dt.date.fromisoformat(news_date)
+    except ValueError:
+        return f"Error: news_date '{news_date}' is not a YYYY-MM-DD date. Not saved."
+    if (dt.date.today() - published).days > 7:
+        return f"Error: that story is from {news_date}, more than 7 days ago. Pick a newer one. Not saved."
+    if not source_url.startswith(("http://", "https://")):
+        return "Error: source_url must be a full http(s) link. Not saved."
+    if not 4 <= len(blog_sections) <= 6:
+        return f"Error: blog_sections needs 4-6 bullets, got {len(blog_sections)}. Not saved."
+    IDEAS[:] = [i for i in IDEAS if i["number"] != number] + [{
+        "number": number, "title": title, "kind": kind, "news_peg": news_peg, "news_date": news_date,
+        "source_url": source_url, "angle": angle, "blog_headline": blog_headline,
+        "blog_sections": blog_sections, "blog_cta": blog_cta,
+    }]
+    IDEAS.sort(key=lambda i: i["number"])
+    return f"Saved idea {number}: {title}"
+
+
+def save_post(day, platform, hook, body, pillar="", hashtags=None, visual_idea="", cta=False,
+              format="", media=None, audio="", idea=None, trend="") -> str:
     if platform not in POST_TIMES:
         return f"Error: platform must be one of {', '.join(POST_TIMES)}"
     try:
@@ -164,30 +262,62 @@ def save_post(day, platform, hook, body, pillar="", hashtags=None, visual_idea="
         "body": body.strip(), "hashtags": hashtags or [], "visual_idea": visual_idea,
         "scheduled_at": scheduled_at(day, platform), "cta": bool(cta), "status": "draft",
     }
+    if idea:
+        source = next((i for i in IDEAS if i["number"] == idea), None)
+        if not source:
+            return f"Error: no idea {idea} saved yet; call save_idea first. Not saved."
+        post.update(idea=idea, source_url=source["source_url"])
+    if platform in VISUAL:
+        media = media or []
+        if format not in ("reel", "carousel"):
+            return f"Error: {LABELS[platform]} posts need format 'reel' or 'carousel'. Not saved."
+        if not trend.strip():
+            return f"Error: {LABELS[platform]} posts need a trend (the trending format they borrow). Not saved."
+        lo, hi = (3, 8) if format == "reel" else (3, 10)
+        if not lo <= len(media) <= hi:
+            return f"Error: a {format} needs {lo}-{hi} items in media, got {len(media)}. Not saved."
+        if format == "reel" and not audio.strip():
+            return "Error: a reel needs audio (what the presenter says, plus any trending sound). Not saved."
+        post.update(format=format, media=media, trend=trend.strip(), audio=audio.strip() if format == "reel" else "")
     if platform == "x" and x_length(post) > X_LIMIT:
         return f"Error: X post is {x_length(post)} characters (hook + body + hashtags + link); cut it under {X_LIMIT}. Not saved."
     DRAFTS.append(post)
     return f"Saved post {len(DRAFTS)} ({platform}, {day})."
 
 
-HANDLERS = {"fetch_source": fetch_source, "load_brand_voice": load_brand_voice, "save_post": save_post}
+HANDLERS = {"fetch_source": fetch_source, "load_brand_voice": load_brand_voice, "save_post": save_post,
+            "save_idea": save_idea}
 
 # ---------------------------------------------------------------- agent loop
 
 
-def run_agent(client, brand: str, brief: str, url: str | None, start: dt.date, log=print) -> str:
+def run_agent(client, brand: str, brief: str, url: str | None, start: dt.date, log=print, news=False) -> str:
     days = [(start + dt.timedelta(days=i)).isoformat() for i in range(7)]
-    source = f"Source URL: {url}" if url else f"Brief:\n{brief}"
+    if news:
+        today = dt.date.today()
+        source = (f"Source: this week's news. Today is {today.isoformat()}; only use stories published "
+                  f"{(today - dt.timedelta(days=7)).isoformat()} or later. Follow News mode.")
+        if brief:
+            source += f"\n\nFocus from the user (steer the searches and angles toward this):\n{brief}"
+    else:
+        source = f"Source URL: {url}" if url else f"Brief:\n{brief}"
     messages = [{
         "role": "user",
         "content": f"Brand: {brand}\nWeek: {days[0]} to {days[-1]} (one post per day: {', '.join(days)})\n\n{source}",
     }]
+    tools = TOOLS + NEWS_TOOLS if news else TOOLS
+    IDEAS.clear()
 
     for _ in range(MAX_TURNS):
         resp = client.messages.create(
-            model=MODEL, max_tokens=8000, system=SYSTEM_PROMPT, tools=TOOLS, messages=messages,
+            model=MODEL, max_tokens=16000, system=SYSTEM_PROMPT, tools=tools, messages=messages,
         )
         messages.append({"role": "assistant", "content": resp.content})
+        for block in resp.content:
+            if block.type == "server_tool_use":
+                log(f"  -> {block.name}({str(block.input.get('query', ''))[:60]})")
+        if resp.stop_reason == "pause_turn":  # the server's search loop paused; resend to let it carry on
+            continue
         if resp.stop_reason != "tool_use":
             return "".join(b.text for b in resp.content if b.type == "text")
 
@@ -211,7 +341,8 @@ def run_agent(client, brand: str, brief: str, url: str | None, start: dt.date, l
 def rewrite_post(client, brand_voice: str, post: dict, feedback: str) -> dict:
     prompt = (
         f"Brand voice guide:\n{brand_voice}\n\nRewrite this {post['platform']} post using the feedback. "
-        f"Return ONLY JSON with keys hook, body, hashtags.\n\nPost:\n{json.dumps(post, indent=2)}\n\n"
+        f"Return ONLY JSON with keys hook, body, hashtags"
+        f"{', media, audio, trend (same shape as the post)' if post['platform'] in VISUAL else ''}.\n\nPost:\n{json.dumps(post, indent=2)}\n\n"
         f"Feedback: {feedback}"
     )
     resp = client.messages.create(model=MODEL, max_tokens=2000,
@@ -225,7 +356,8 @@ def rewrite_post(client, brand_voice: str, post: dict, feedback: str) -> dict:
     if not isinstance(new, dict):
         print("  (couldn't parse the rewrite, keeping the original)")
         return post
-    return {**post, **{k: v for k, v in new.items() if k in ("hook", "body", "hashtags")}}
+    keys = ("hook", "body", "hashtags") + (("media", "audio", "trend") if post["platform"] in VISUAL else ())
+    return {**post, **{k: v for k, v in new.items() if k in keys}}
 
 # ---------------------------------------------------------------- approval step
 
@@ -238,7 +370,9 @@ def show(i: int, post: dict) -> None:
     print(post["hook"] + "\n\n" + post["body"])
     if post["hashtags"]:
         print("\n" + " ".join("#" + h.lstrip("#") for h in post["hashtags"]))
-    if post.get("visual_idea"):
+    if post.get("media"):
+        print("\n[media] " + "\n  ".join(media_lines(post)))
+    elif post.get("visual_idea"):
         print(f"\n[visual] {post['visual_idea']}")
 
 
@@ -282,11 +416,22 @@ def save_calendar(brand: str, start: dt.date) -> Path:
     stem.with_suffix(".json").write_text(json.dumps(keep, indent=2, ensure_ascii=False), encoding="utf-8")
 
     md = [f"# {brand} content calendar, week of {start.isoformat()}\n"]
+    if IDEAS:
+        md.append("# This week's ideas\n")
+    for i in IDEAS:
+        sections = "\n".join(f"- {s}" for s in i["blog_sections"])
+        md.append(f"## Idea {i['number']}: {i['title']} ({i['kind']})\n\n"
+                  f"**News peg ({i['news_date']}):** {i['news_peg']} [Source]({i['source_url']})\n\n"
+                  f"**Angle:** {i['angle']}\n\n**Blog / newsletter: {i['blog_headline']}**\n\n{sections}\n\n"
+                  f"CTA: {i['blog_cta']}\n")
+    if IDEAS:
+        md.append("# Posts\n")
     for p in keep:
         tags = " ".join("#" + h.lstrip("#") for h in p["hashtags"])
+        visual = "\n".join(media_lines(p)) or f"_Visual: {p.get('visual_idea', '')}_"
         md.append(f"## {p['day']} {p['scheduled_at'][11:16]} · {p['platform']} · {p['status']}\n\n"
-                  f"**{p['hook']}**\n\n{p['body']}\n\n{tags}\n\n"
-                  f"_Visual: {p.get('visual_idea', '')}_\n")
+                  f"**{p['hook']}**\n\n{p['body']}\n\n{tags}\n\n{visual}\n"
+                  + (f"\nIdea {p['idea']} · [source]({p['source_url']})\n" if p.get("idea") else ""))
     stem.with_suffix(".md").write_text("\n".join(md), encoding="utf-8")
 
     cards = "".join(
@@ -294,14 +439,27 @@ def save_calendar(brand: str, start: dt.date) -> Path:
         f"<span>{html.escape(p['platform'])} · {html.escape(p['status'])}</span></header>"
         f"<h3>{html.escape(p['hook'])}</h3><p>{html.escape(p['body']).replace(chr(10), '<br>')}</p>"
         f"<footer>{html.escape(' '.join('#' + h.lstrip('#') for h in p['hashtags']))}</footer>"
-        f"<small>{html.escape(p.get('visual_idea', ''))}</small></article>"
+        f"<small>{'<br>'.join(map(html.escape, media_lines(p))) or html.escape(p.get('visual_idea', ''))}</small>"
+        + (f"<small>Idea {p['idea']} · <a href='{html.escape(p['source_url'])}'>source</a></small>" if p.get("idea") else "")
+        + "</article>"
         for p in keep
     )
+    ideas = "".join(
+        f"<article class='idea'><header><b>Idea {i['number']}</b><span>{html.escape(i['kind'])}</span></header>"
+        f"<h3>{html.escape(i['title'])}</h3><p><b>News ({html.escape(i['news_date'])}):</b> {html.escape(i['news_peg'])} "
+        f"<a href='{html.escape(i['source_url'])}'>Source</a></p><p><b>Angle:</b> {html.escape(i['angle'])}</p>"
+        f"<p><b>Blog: {html.escape(i['blog_headline'])}</b></p><ul>"
+        + "".join(f"<li>{html.escape(s)}</li>" for s in i["blog_sections"])
+        + f"</ul><small>CTA: {html.escape(i['blog_cta'])}</small></article>"
+        for i in IDEAS
+    )
+    ideas = f"<h2>This week's ideas</h2><main>{ideas}</main><h2>Posts</h2>" if ideas else ""
     page = f"""<!doctype html><html><head><meta charset='utf-8'><title>{html.escape(brand)} calendar</title>
 <style>body{{font-family:system-ui,sans-serif;background:#f6f3ef;margin:0;padding:32px;color:#1d1a17}}
 h1{{font-weight:600}}main{{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}}
 article{{background:#fff;border-radius:12px;padding:18px;border-top:4px solid #c2410c}}
-article.instagram{{border-color:#9d174d}}article.x{{border-color:#1d1a17}}
+article.instagram{{border-color:#9d174d}}article.tiktok{{border-color:#25a3a8}}article.x{{border-color:#1d1a17}}article.idea{{border-color:#0f766e}}
+h2{{font-weight:600;margin:28px 0 12px}}ul{{font-size:14px;line-height:1.5;padding-left:18px}}
 header{{display:flex;justify-content:space-between;font-size:13px;color:#6b6259}}
 h3{{font-size:16px;margin:12px 0 8px}}p{{font-size:14px;line-height:1.5}}
 footer{{font-size:13px;color:#c2410c}}small{{display:block;margin-top:8px;color:#6b6259}}
@@ -309,7 +467,7 @@ a.back{{display:inline-block;background:#fff;border:1px solid #e6dfd6;border-rad
 color:#1d1a17;text-decoration:none;font-weight:600}}a.back:hover{{border-color:#1d1a17}}</style></head>
 <body><a class='back' href='/#schedule-sec'>&larr; Back to dashboard</a>
 <script>if(location.protocol==='file:')document.querySelector('a.back').hidden=true</script>
-<h1>{html.escape(brand)} · week of {start.isoformat()}</h1><main>{cards}</main></body></html>"""
+<h1>{html.escape(brand)} · week of {start.isoformat()}</h1>{ideas}<main>{cards}</main></body></html>"""
     stem.with_suffix(".html").write_text(page, encoding="utf-8")
     return stem
 
@@ -352,8 +510,9 @@ class MockPublisher:
         text = publish_text(post)
         if post["platform"] == "x" and x_length(post) > X_LIMIT:
             raise ValueError(f"X post is {x_length(post)} characters, over {X_LIMIT}")
-        if post["platform"] == "instagram" and not post.get("image"):
-            print("  note: Instagram needs an image; using the visual idea as a placeholder")
+        if post["platform"] in VISUAL and not post.get("image"):
+            kind = "video" if post.get("format") == "reel" else "images"
+            print(f"  note: {LABELS[post['platform']]} needs the {kind}; using the shot list as a placeholder")
         post_id = f"mock-{post['platform']}-{post['scheduled_at'][:16].replace(':', '')}"
         with PUBLISH_LOG.open("a", encoding="utf-8") as log:
             log.write(f"--- {dt.datetime.now().isoformat(timespec='seconds')} {post_id}\n{text}\n\n")
@@ -370,7 +529,7 @@ def publish(publisher, everything: bool) -> None:
         print(f"Nothing due. Next post: {min(upcoming)}" if upcoming else "No scheduled posts in the queue.")
         return
     for post in due:
-        label = {"linkedin": "LinkedIn", "instagram": "Instagram", "x": "X"}[post["platform"]]
+        label = LABELS[post["platform"]]
         print("\n" + "=" * 70 + f"\n{label}  ·  {post['scheduled_at'][:16].replace('T', ' ')}  ·  {post['brand']}\n" + "-" * 70)
         print(publish_text(post))
         try:
@@ -402,11 +561,11 @@ def api_message(e: Exception) -> str:
     return getattr(e, "message", str(e))
 
 
-def generate_job(brand: str, brief: str, url: str | None, start: dt.date) -> None:
+def generate_job(brand: str, brief: str, url: str | None, start: dt.date, news: bool = False) -> None:
     import anthropic
 
     try:
-        JOB["summary"] = run_agent(anthropic.Anthropic(), brand, brief, url, start, log=JOB["log"].append)
+        JOB["summary"] = run_agent(anthropic.Anthropic(), brand, brief, url, start, log=JOB["log"].append, news=news)
     except Exception as e:  # shown in the dashboard instead of killing the server
         JOB["error"] = api_message(e)
     finally:
@@ -417,8 +576,8 @@ def generate_job(brand: str, brief: str, url: str | None, start: dt.date) -> Non
 def save_session() -> None:
     """Persist the week being reviewed so restarting the dashboard doesn't lose the drafts."""
     OUTPUT_DIR.mkdir(exist_ok=True)
-    SESSION_FILE.write_text(json.dumps({"brand": JOB["brand"], "start": JOB["start"], "drafts": DRAFTS},
-                                       indent=2, ensure_ascii=False), encoding="utf-8")
+    SESSION_FILE.write_text(json.dumps({"brand": JOB["brand"], "start": JOB["start"], "drafts": DRAFTS,
+                                        "ideas": IDEAS}, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
 def load_session() -> None:
@@ -426,6 +585,7 @@ def load_session() -> None:
         saved = json.loads(SESSION_FILE.read_text(encoding="utf-8"))
         JOB.update(brand=saved["brand"], start=saved["start"])
         DRAFTS[:] = saved["drafts"]
+        IDEAS[:] = saved.get("ideas", [])
 
 
 def sync_schedule() -> None:
@@ -445,7 +605,7 @@ def dashboard_state() -> dict:
         "calendar": calendar if (OUTPUT_DIR / calendar).exists() else "",
         "next_monday": next_monday().isoformat(),
         "sample_brief": (ROOT / "samples" / "brief.txt").read_text(encoding="utf-8"),
-        "job": JOB, "drafts": DRAFTS, "queue": load_queue(), "x_limit": X_LIMIT,
+        "job": JOB, "drafts": DRAFTS, "ideas": IDEAS, "queue": load_queue(), "x_limit": X_LIMIT,
     }
 
 
@@ -456,13 +616,15 @@ def dashboard_action(path: str, data: dict) -> dict:
         if not key_ok():
             raise ValueError("No API key. In .env the line must read ANTHROPIC_API_KEY=sk-ant-...")
         brief, url = data.get("brief", "").strip(), data.get("url", "").strip() or None
-        if not (brief or url):
+        news = bool(data.get("news"))
+        if not (brief or url or news):
             raise ValueError("Add a brief or a URL.")
         start = dt.date.fromisoformat(data.get("start") or next_monday().isoformat())
         DRAFTS.clear()
+        IDEAS.clear()
         JOB.update(running=True, log=[], error="", summary="", brand=data.get("brand", "accendra"),
                    start=start.isoformat())
-        threading.Thread(target=generate_job, args=(JOB["brand"], brief, url, start), daemon=True).start()
+        threading.Thread(target=generate_job, args=(JOB["brand"], brief, url, start, news), daemon=True).start()
         return {"ok": True}
 
     if m := re.fullmatch(r"/api/drafts/(\d+)", path):
@@ -566,6 +728,7 @@ def main() -> None:
     ap.add_argument("--brief")
     ap.add_argument("--brief-file")
     ap.add_argument("--url")
+    ap.add_argument("--news", action="store_true", help="Research the past 7 days of AI news as the source")
     ap.add_argument("--start", help="Week start date YYYY-MM-DD (default: next Monday)")
     ap.add_argument("--no-review", action="store_true", help="Skip the approval step")
     ap.add_argument("--dry-run", action="store_true", help="Check setup without calling the API")
@@ -594,8 +757,8 @@ def main() -> None:
         print("API key set:", key_ok())
         return
 
-    if not (brief or args.url):
-        sys.exit("Give a --brief, --brief-file or --url.")
+    if not (brief or args.url or args.news):
+        sys.exit("Give a --brief, --brief-file, --url or --news.")
     if not key_ok():
         sys.exit("No API key found. In .env the line must read ANTHROPIC_API_KEY=sk-ant-... (with the = sign).")
 
@@ -603,7 +766,7 @@ def main() -> None:
 
     client = anthropic.Anthropic()
     print(f"Drafting a week of posts for {args.brand} with {MODEL}...")
-    summary = run_agent(client, args.brand, brief, args.url, start)
+    summary = run_agent(client, args.brand, brief, args.url, start, news=args.news)
     print("\n" + summary)
 
     if not DRAFTS:

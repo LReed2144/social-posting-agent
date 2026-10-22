@@ -20,6 +20,9 @@ Who reads the posts and what they care about.
 ## Platform mix
 Default: 3 LinkedIn, 3 Instagram, 1 X. Change it here if needed.
 
+## Videos (Instagram and TikTok)
+Presenter: who is on camera, and what they teach.
+
 ## Rules
 - Language and spelling
 - Emoji: yes/no

@@ -19,6 +19,9 @@ Owners and operations leads at small service businesses. Busy, practical, skepti
 4. Industry spotlight: one vertical's biggest admin pain
 5. Founder perspective: lessons from building Accendra
 
+## Videos (Instagram and TikTok)
+Presenter: Lyndsey (co-founder), on camera in every video, teaching with diagrams and on-screen prompts.
+
 ## Rules
 - No pricing in posts.
 - No client names or results unless they're in the source material.

@@ -7,7 +7,7 @@ Built for the Claude Women in Tech workshop, Barcelona, 21 Oct 2026. Will become
 - `agent.py` - everything: tools, agent loop, approval step, output writers, scheduling queue, mock publisher, dashboard server
 - `dashboard.html` - the localhost dashboard page (served by `agent.py --serve`)
 - `prompts/system.md` - the agent's system prompt (edit this to change writing behavior)
-- `brands/<slug>.md` - one brand voice guide per client; `_template.md` for new ones
+- `brands/<slug>.md` - one brand voice guide per client; `_template.md` for new ones; `lyndsey.md` is Lyndsey's personal first-person voice
 - `samples/brief.txt` - demo input
 - `output/` - generated calendars (gitignored)
 
@@ -15,6 +15,7 @@ Built for the Claude Women in Tech workshop, Barcelona, 21 Oct 2026. Will become
 - `python agent.py --dry-run` - setup check, no API call
 - `python agent.py --brand accendra --brief-file samples/brief.txt`
 - `python agent.py --brand accendra --url <blog url> --start 2026-10-26`
+- `python agent.py --brand lyndsey --news [--brief "focus"]` - researches the past 7 days of AI news (web search), saves 3 ideas with blog outlines, then 7 posts. The dashboard's Brief button runs this mode.
 - `--no-review` skips the approval step
 - `python agent.py --serve` - dashboard at http://localhost:8000 (`--port` to change)
 - `python agent.py --publish` / `--publish-all` - mock-publish due / all queued posts
