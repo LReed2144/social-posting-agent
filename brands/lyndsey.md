@@ -29,13 +29,13 @@ Product managers, founders, engineers and operators who follow AI, plus owners o
 - Instagram and TikTok: teaching videos, not news.
 
 ## Videos (Instagram and TikTok)
-Presenter: Lyndsey, on camera in every video.
+On camera: the brand's cast of recurring AI characters (see the Studio's Cast). Never Lyndsey or any real person; nothing is filmed.
 Topics are about Accendra and its ideas, taught simply:
 - How an automation works for a med spa or clinic (missed-call text back, intake, rebooking, reviews), drawn as a diagram
 - Prompt breakdowns: a real prompt on screen, what each part does, a better version
 - Myth vs. reality about AI for small businesses
-- Behind the build: how Lyndsey designs, tests and ships an agent
-- Discussion: Lyndsey reacting to or stitching a common AI claim and giving her take
+- Behind the build: how an agent gets designed, tested and shipped
+- Discussion: a character reacting to a common AI claim, then the real answer on a card
 
 ## About Accendra
 AI automation consultancy for healthcare service businesses, especially med spas. Builds custom AI automations and agents that take admin off the front desk. Offers a free operations assessment: an owner chats with the assessment agent for about five minutes, it spots the manual work eating the most time, and books a call with Lyndsey.

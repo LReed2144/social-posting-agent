@@ -20,7 +20,7 @@ Owners and operations leads at small service businesses. Busy, practical, skepti
 5. Founder perspective: lessons from building Accendra
 
 ## Videos (Instagram and TikTok)
-Presenter: Lyndsey (co-founder), on camera in every video, teaching with diagrams and on-screen prompts.
+On camera: the brand's cast of recurring AI characters, never Lyndsey or any real person. Teach with diagram and prompt cards.
 
 ## Rules
 - No pricing in posts.

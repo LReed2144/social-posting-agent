@@ -66,7 +66,7 @@
   .flow div:nth-child(2) { margin-left: 18px; } .flow div:nth-child(3) { margin-left: 36px; } .flow div:nth-child(4) { margin-left: 54px; }
 
   /* ---- pipeline steps */
-  nav.steps { position: sticky; top: 12px; z-index: 5; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 8px 0 28px; padding: 6px; background: rgba(2, 6, 23, .72); border: 1px solid var(--line); border-radius: 18px; backdrop-filter: blur(14px); }
+  nav.steps { position: sticky; top: 12px; z-index: 5; display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 8px 0 28px; padding: 6px; background: rgba(2, 6, 23, .72); border: 1px solid var(--line); border-radius: 18px; backdrop-filter: blur(14px); }
   nav.steps a { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 13px; text-decoration: none; color: var(--muted); font-weight: 600; font-size: 15px; transition: background .2s, color .2s; }
   nav.steps a:hover { background: rgba(148, 163, 184, .08); color: var(--ink); }
   nav.steps b { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line-2); color: var(--muted); font: 600 13px/1 var(--mono); flex: none; }
@@ -222,6 +222,59 @@
   #toast.show { opacity: 1; transform: translate(-50%, 0); }
   #toast.err { border-color: rgba(248, 113, 113, .6); color: #fecaca; }
 
+  /* ---- studio */
+  h3.sub { margin: 0; font: 600 18px/1.2 var(--display); letter-spacing: -.01em; }
+  .cast-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px; margin-bottom: 16px; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: rgba(2, 6, 23, .5); }
+  .cast-form .wide { grid-column: 1 / -1; }
+  .cast-form[hidden] { display: none; }
+  #cast { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 14px; }
+  .actor { display: flex; gap: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 16px; background: rgba(2, 6, 23, .5); }
+  .actor .face { position: relative; flex: none; width: 84px; height: 84px; border-radius: 14px; overflow: hidden; background: linear-gradient(140deg, #16337f, #020617); display: grid; place-items: center; color: var(--b300); font: 700 30px/1 var(--display); box-shadow: 0 0 0 1px rgba(107, 168, 255, .3); }
+  .actor .face img { width: 100%; height: 100%; object-fit: cover; }
+  .actor .face .spinner { position: absolute; margin: 0; }
+  .actor b { display: block; font-family: var(--display); }
+  .actor small { display: block; color: var(--muted); font-size: 13px; line-height: 1.4; }
+  .actor .slug { font: 11px/1 var(--mono); color: var(--faint); margin: 4px 0; }
+  .actor .err { color: var(--bad); }
+  .actor .acts { display: flex; gap: 6px; margin-top: 8px; }
+  .reel-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+  .reel-tabs button { border: 1px solid var(--line-2); background: rgba(2, 6, 23, .6); color: var(--muted); border-radius: 99px; padding: 6px 14px; cursor: pointer; font-weight: 600; font-size: 14px; }
+  .reel-tabs button.on { color: var(--ink); border-color: var(--b500); background: var(--accent-soft); }
+  .reel-tabs button i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--plat); margin-right: 7px; box-shadow: 0 0 8px var(--plat); }
+  .reel-tabs .instagram { --plat: var(--instagram); } .reel-tabs .tiktok { --plat: var(--tiktok); }
+  .reel-wrap { display: grid; grid-template-columns: 300px 1fr; gap: 26px; align-items: start; }
+  .phone-col { position: sticky; top: 96px; display: flex; flex-direction: column; gap: 12px; }
+  .phone { aspect-ratio: 9 / 16; border-radius: 30px; overflow: hidden; background: #000; border: 6px solid #1e293b; box-shadow: 0 30px 80px -30px rgba(33, 79, 234, .8), 0 0 0 1px rgba(107, 168, 255, .25); display: grid; place-items: center; text-align: center; color: var(--muted); font-size: 14px; padding: 0; }
+  .phone video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .phone .ph { padding: 24px; }
+  .phone-col .btn { justify-content: center; }
+  .note { font-size: 13px; color: var(--muted); }
+  .note.warn { color: var(--warn); }
+  .note.bad { color: var(--bad); }
+  .shots-ed { display: flex; flex-direction: column; gap: 12px; }
+  .shot-ed { display: grid; grid-template-columns: 112px 1fr; gap: 16px; padding: 14px; border: 1px solid var(--line); border-radius: 16px; background: linear-gradient(180deg, rgba(30, 41, 59, .5), rgba(15, 23, 42, .5)); }
+  .shot-ed.rendering, .shot-ed.queued { border-color: rgba(62, 137, 255, .5); box-shadow: 0 0 30px -10px rgba(62, 137, 255, .6); }
+  .shot-ed.error { border-color: rgba(248, 113, 113, .45); }
+  .thumb { position: relative; aspect-ratio: 9 / 16; border-radius: 12px; overflow: hidden; background: #000; border: 1px solid var(--line-2); display: grid; place-items: center; color: var(--faint); font: 600 11px/1.3 var(--mono); text-align: center; text-transform: uppercase; letter-spacing: .1em; }
+  .thumb video { width: 100%; height: 100%; object-fit: cover; }
+  .thumb .flag { position: absolute; inset: auto 6px 6px 6px; padding: 3px 6px; border-radius: 8px; background: rgba(2, 6, 23, .85); color: var(--soft); font-size: 9.5px; }
+  .thumb .flag.stale { color: var(--warn); } .thumb .flag.error { color: var(--bad); }
+  .fields { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .fields .top { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; }
+  .fields .top .n { font: 600 13px/1 var(--mono); color: var(--b400); align-self: center; margin-right: 4px; }
+  .fields .top label.field { flex: 1 1 120px; }
+  .fields .top label.field.sec { flex: 0 0 90px; }
+  .fields textarea { min-height: 64px; }
+  .fields .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+  .fields .err { color: var(--bad); font-size: 13px; }
+  .fields select { text-transform: none; }
+  .alert.info { background: var(--accent-soft); border-color: rgba(62, 137, 255, .4); color: var(--b300); }
+  .add-shot { display: flex; gap: 8px; }
+  .post .img.vid { padding: 0; display: block; max-height: 640px; }
+  .post .img.vid video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  @media (max-width: 900px) { .reel-wrap { grid-template-columns: 1fr; } .phone-col { position: static; max-width: 300px; } }
+  @media (max-width: 520px) { .shot-ed { grid-template-columns: 1fr; } .thumb { max-width: 140px; } }
+
   footer.foot { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; color: var(--faint); font-size: 13px; padding-top: 12px; }
 
   @media (max-width: 900px) { .hero { grid-template-columns: 1fr; padding-top: 40px; } .flow { display: none; } }
@@ -303,6 +356,32 @@
     </div>
     <div id="ideas"></div>
     <div id="drafts"></div>
+  </section>
+
+  <section id="studio">
+    <h2>Studio</h2>
+    <p class="lede">Turn each Instagram and TikTok plan into a finished video. Scenes are generated with your cast; diagram, prompt and text cards render free on this computer. Edit any shot, re-render only that shot, then export.</p>
+    <div id="studioAlert"></div>
+    <div class="toolbar">
+      <h3 class="sub">Cast</h3>
+      <div class="row">
+        <button class="btn" id="castSuggest">Suggest a cast</button>
+        <button class="btn" id="castAddToggle">Add character</button>
+      </div>
+    </div>
+    <form id="castForm" class="cast-form" hidden>
+      <label class="field">Name<input type="text" name="name" required placeholder="Maya"></label>
+      <label class="field">Role<input type="text" name="role" placeholder="AI operations expert who explains things simply"></label>
+      <label class="field wide">Look<textarea name="look" rows="3" required placeholder="Early 30s, warm brown skin, short curly hair, navy blazer over a white tee, small gold hoops. Calm, sharp, friendly."></textarea></label>
+      <label class="field">Voice<input type="text" name="voice" placeholder="Warm, quick, a little dry"></label>
+      <div class="row"><button class="btn primary" type="submit">Save and draw</button><button class="btn" type="button" id="castCancel">Cancel</button></div>
+    </form>
+    <div id="cast"></div>
+    <div class="toolbar" style="margin-top:26px">
+      <h3 class="sub">Videos</h3>
+      <div class="reel-tabs" id="reelTabs"></div>
+    </div>
+    <div id="reel"></div>
   </section>
 
   <section id="schedule-sec">
@@ -399,8 +478,9 @@ async function refresh() {
   try { S = await api('/api/state'); } catch (e) { toast('Lost connection to the agent. Is it still running?', true); return; }
   if (!formReady) initForm();
   render();
-  if (S.job.running && !poll) poll = setInterval(refresh, 1500);
-  if (!S.job.running && poll) { clearInterval(poll); poll = null; }
+  const live = S.job.running || S.studio.busy;
+  if (live && !poll) poll = setInterval(refresh, 1500);
+  if (!live && poll) { clearInterval(poll); poll = null; }
 }
 
 function initForm() {
@@ -444,9 +524,11 @@ function render() {
   const decided = drafts.length && drafts.every((d) => d.status !== 'draft');
   const scheduled = queue.length > 0;
   const published = queue.some((q) => q.status === 'published');
-  const done = [drafts.length > 0 && !job.running, decided, scheduled, published];
+  const videos = drafts.filter((d) => VISUAL.includes(d.platform) && d.status !== 'skipped');
+  const filmed = videos.length > 0 && videos.every((d) => d.reel && !d.reel_stale);
+  const done = [drafts.length > 0 && !job.running, decided, filmed, scheduled, published];
   const current = done.indexOf(false);
-  $('#steps').innerHTML = [['create', 'Brief'], ['review', 'Review'], ['schedule-sec', 'Schedule'], ['published', 'Publish']]
+  $('#steps').innerHTML = [['create', 'Brief'], ['review', 'Review'], ['studio', 'Studio'], ['schedule-sec', 'Schedule'], ['published', 'Publish']]
     .map(([id, name], i) => `<a href="#${id}" class="${done[i] ? 'done' : i === current ? 'current' : ''}"><b>${done[i] ? '✓' : i + 1}</b>${name}</a>`).join('');
 
   // job progress
@@ -472,6 +554,8 @@ function render() {
   $('#drafts').innerHTML = drafts.length
     ? `<div class="grid">${drafts.map(draftCard).join('')}</div>`
     : `<div class="empty">Drafts appear here as Claude writes them.</div>`;
+
+  renderStudio();
 
   // queue
   const qc = (s) => queue.filter((q) => q.status === s).length;
@@ -529,7 +613,8 @@ function draftCard(p, i) {
         : `<button class="btn small ok" data-act="approve" data-i="${i}">Approve</button>
            <button class="btn small" data-act="edit" data-i="${i}">Edit</button>
            <button class="btn small" data-act="toggleRewrite" data-i="${i}">Rewrite</button>
-           <button class="btn small bad" data-act="skip" data-i="${i}">Skip</button>`}</div>`;
+           <button class="btn small bad" data-act="skip" data-i="${i}">Skip</button>`}
+        ${VISUAL.includes(p.platform) ? `<button class="btn small" data-act="studio" data-i="${i}">${p.reel ? 'Video ready · Studio' : 'Make video'} →</button>` : ''}</div>`;
   }
   return `<article class="card ${esc(p.platform)} ${esc(p.status)}">
     <div class="card-top"><span class="pill">${NAMES[p.platform] || esc(p.platform)}</span><span>${dayLabel(p.day)} · ${time(p)}</span><span class="status ${esc(p.status)}">${esc(p.status)}</span></div>
@@ -557,6 +642,7 @@ function shotList(p) {
 }
 
 function mediaPreview(q) {
+  if (q.reel) return `<div class="img reel vid"><video src="${esc(q.reel)}" controls playsinline preload="metadata"></video></div>`;
   if (!q.media || !q.media.length) return `<div class="img">${esc(q.visual_idea || 'Image goes here')}</div>`;
   const first = q.media[0];
   if (q.format === 'reel') {
@@ -575,6 +661,143 @@ function postCard(q) {
     ${q.cta ? ctaButton(q.brand) + (VISUAL.includes(q.platform) ? `<div class="cta-note">On ${NAMES[q.platform]} the link goes in your bio; the caption says "Link in bio."</div>` : '') : ''}
     <div class="id"><span>${esc(q.status === 'failed' ? 'Failed: ' + q.error : q.post_id || '')}</span><span>mock publish</span></div></article>`;
 }
+
+// ---- studio
+let reelSel = null;
+const kindOf = (m) => m.kind || (m.diagram || m.prompt ? 'card' : 'scene');
+const money = (n) => '$' + n.toFixed(2);
+
+function renderStudio() {
+  const st = S.studio, cast = S.cast || [];
+  // don't rebuild the editor under the cursor while someone is typing
+  const typing = document.activeElement && document.activeElement.closest('#reel, #cast') && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+  const alerts = [];
+  if (!st.tools_ok) alerts.push(['', st.tools_msg]);
+  if (!st.gemini_ok) alerts.push(['info', 'Cards render now. To generate scenes and characters, add GEMINI_API_KEY=... to .env and restart the dashboard.']);
+  if (st.error) alerts.push(['', st.error]);
+  $('#studioAlert').innerHTML = alerts.map(([k, a]) => `<div class="alert ${k}" style="margin:0 0 14px">${esc(a)}</div>`).join('');
+  $('#castSuggest').disabled = st.busy;
+
+  if (typing) return;
+  $('#cast').innerHTML = cast.length ? cast.map(actorCard).join('')
+    : `<div class="empty">No characters yet. "Suggest a cast" designs two recurring characters for this brand and draws them.</div>`;
+
+  const vids = S.drafts.map((d, i) => [d, i]).filter(([d]) => VISUAL.includes(d.platform));
+  if (!vids.some(([, i]) => i === reelSel)) reelSel = vids.length ? vids[0][1] : null;
+  $('#reelTabs').innerHTML = vids.map(([d, i]) => `<button class="${d.platform} ${i === reelSel ? 'on' : ''}" data-act="reel" data-i="${i}"><i></i>${dayLabel(d.day)} · ${NAMES[d.platform]}${d.reel ? ' ✓' : ''}</button>`).join('');
+  $('#reel').innerHTML = reelSel === null
+    ? `<div class="empty">Draft a week first. Instagram and TikTok posts show up here as video plans.</div>`
+    : reelEditor(S.drafts[reelSel], reelSel);
+}
+
+function actorCard(c) {
+  const busy = c.status === 'rendering';
+  return `<div class="actor"><div class="face">${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}">` : esc(c.name[0] || '?')}${busy ? '<span class="spinner"></span>' : ''}</div>
+    <div><b>${esc(c.name)}</b><div class="slug">${esc(c.slug)}</div><small>${esc(c.role)}</small>
+      ${c.status === 'error' ? `<small class="err">${esc(c.error)}</small>` : ''}
+      <div class="acts"><button class="btn small" data-act="castRender" data-slug="${esc(c.slug)}" ${busy || !S.studio.gemini_ok ? 'disabled' : ''}>${c.image ? 'Redraw' : 'Draw'}</button>
+      <button class="btn small bad" data-act="castDelete" data-slug="${esc(c.slug)}">Delete</button></div></div></div>`;
+}
+
+function reelEditor(p, i) {
+  const media = p.media || [], price = S.studio.price_per_sec;
+  const todo = media.filter((m) => !m.clip || m.stale);
+  const cardsTodo = todo.filter((m) => kindOf(m) === 'card').length;
+  const scenesTodo = todo.filter((m) => kindOf(m) === 'scene');
+  const sceneCost = scenesTodo.reduce((s, m) => s + (m.seconds || 6), 0) * price;
+  const total = media.reduce((s, m) => s + (m.seconds || 0), 0);
+  const working = media.some((m) => m.status === 'rendering' || m.status === 'queued') || p.reel_status === 'rendering';
+  const phone = p.reel
+    ? `<video src="${esc(p.reel)}" controls playsinline preload="metadata"></video>`
+    : `<div class="ph">${p.reel_status === 'rendering' ? '<span class="spinner"></span>Exporting…' : 'Render the shots, then export to watch the finished video here.'}</div>`;
+  return `<div class="reel-wrap">
+    <div class="phone-col">
+      <div class="phone">${phone}</div>
+      ${p.reel_stale ? '<div class="note warn">Shots changed since this export. Export again to update it.</div>' : ''}
+      ${p.reel_status === 'error' ? `<div class="note bad">${esc(p.reel_error)}</div>` : ''}
+      <button class="btn" data-act="renderCards" data-i="${i}" ${!cardsTodo || working ? 'disabled' : ''}>Render ${cardsTodo || ''} card${cardsTodo === 1 ? '' : 's'} (free)</button>
+      <button class="btn" data-act="renderScenes" data-i="${i}" data-cost="${sceneCost.toFixed(2)}" ${!todo.length || working || (scenesTodo.length && !S.studio.gemini_ok) ? 'disabled' : ''}>Render everything${scenesTodo.length ? ` (~${money(sceneCost)})` : ''}</button>
+      <button class="btn primary" data-act="exportReel" data-i="${i}" ${todo.length || working || !media.length ? 'disabled' : ''}>${working ? '<span class="spinner"></span>Working…' : 'Export video'}</button>
+      ${p.reel ? `<a class="btn" href="${esc(p.reel.split('?')[0])}" download="${esc(p.day + '-' + p.platform)}.mp4">Download MP4</a>` : ''}
+      <div class="note">${media.length} shots · ${total}s · ${esc(p.trend || '')}</div>
+    </div>
+    <div class="shots-ed">${media.map((m, n) => shotEditor(m, n, i, media.length)).join('')}
+      <div class="add-shot"><button class="btn small" data-act="addShot" data-kind="scene" data-i="${i}">+ Scene</button><button class="btn small" data-act="addShot" data-kind="card" data-i="${i}">+ Card</button></div>
+    </div></div>`;
+}
+
+function shotEditor(m, n, i, count) {
+  const kind = kindOf(m), price = S.studio.price_per_sec;
+  const f = (field, label, rows = 0, ph = '') => rows
+    ? `<label class="field">${label}<textarea rows="${rows}" data-sf="${field}" data-i="${i}" data-n="${n}" placeholder="${esc(ph)}">${esc(m[field] || '')}</textarea></label>`
+    : `<label class="field">${label}<input type="text" data-sf="${field}" data-i="${i}" data-n="${n}" value="${esc(m[field] || '')}" placeholder="${esc(ph)}"></label>`;
+  const status = m.status === 'rendering' || m.status === 'queued' ? m.status : m.status === 'error' ? 'error' : '';
+  const flag = status === 'rendering' ? '<span class="flag">Rendering…</span>' : status === 'queued' ? '<span class="flag">Queued</span>'
+    : status === 'error' ? '<span class="flag error">Failed</span>' : m.stale ? '<span class="flag stale">Out of date</span>' : '';
+  const thumb = m.clip ? `<video src="${esc(m.clip)}" muted loop playsinline preload="metadata" onmouseenter="this.play()" onmouseleave="this.pause()"></video>` : kind;
+  const castOpts = ['<option value="">(no character)</option>'].concat((S.cast || []).map((c) => `<option value="${esc(c.slug)}" ${m.character === c.slug ? 'selected' : ''}>${esc(c.name)}</option>`)).join('');
+  const body = kind === 'scene'
+    ? f('visual', 'What happens (video prompt)', 3, 'Setting, action, camera, mood') + f('dialogue', 'Dialogue', 0, 'What the character says')
+    : f('diagram', 'Diagram (A -> B -> C)', 0, 'Missed call -> Agent texts back -> Books') + f('prompt', 'Prompt on screen', 3, 'Leave blank unless the card shows a prompt');
+  const cost = kind === 'scene' ? ` (~${money((m.seconds || 6) * price)})` : '';
+  return `<div class="shot-ed ${status}">
+    <div class="thumb">${thumb}${flag}</div>
+    <div class="fields">
+      <div class="top"><span class="n">${String(n + 1).padStart(2, '0')}</span>
+        <label class="field">Type<select data-sf="kind" data-i="${i}" data-n="${n}"><option value="scene" ${kind === 'scene' ? 'selected' : ''}>Scene (generated)</option><option value="card" ${kind === 'card' ? 'selected' : ''}>Card (free)</option></select></label>
+        ${kind === 'scene' ? `<label class="field">Character<select data-sf="character" data-i="${i}" data-n="${n}">${castOpts}</select></label>` : ''}
+        <label class="field sec">Seconds<input type="text" inputmode="numeric" data-sf="seconds" data-i="${i}" data-n="${n}" value="${m.seconds || ''}"></label>
+      </div>
+      ${body}
+      ${f('on_screen_text', 'On-screen text')}
+      ${m.status === 'error' ? `<div class="err">${esc(m.error)}</div>` : ''}
+      <div class="acts">
+        <button class="btn small" data-act="shotRender" data-i="${i}" data-n="${n}" ${status === 'rendering' || status === 'queued' || (kind === 'scene' && !S.studio.gemini_ok) ? 'disabled' : ''}>${m.clip ? 'Re-render' : 'Render'}${cost}</button>
+        <button class="btn small" data-act="shotMove" data-dir="-1" data-i="${i}" data-n="${n}" ${n === 0 ? 'disabled' : ''} aria-label="Move up">↑</button>
+        <button class="btn small" data-act="shotMove" data-dir="1" data-i="${i}" data-n="${n}" ${n === count - 1 ? 'disabled' : ''} aria-label="Move down">↓</button>
+        <button class="btn small bad" data-act="shotDelete" data-i="${i}" data-n="${n}">Delete</button>
+      </div>
+    </div></div>`;
+}
+
+document.addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-act]');
+  if (!b) return;
+  const i = Number(b.dataset.i), n = b.dataset.n === undefined ? null : Number(b.dataset.n);
+  const studioApi = (action, body = {}) => api(`/api/studio/${i}/${action}`, { n, ...body });
+  switch (b.dataset.act) {
+    case 'reel': reelSel = i; return render();
+    case 'shotRender': return act(() => studioApi('render'));
+    case 'shotMove': return act(() => studioApi('move', { dir: Number(b.dataset.dir) }));
+    case 'shotDelete': return confirm('Delete this shot?') && act(() => studioApi('delete'));
+    case 'addShot': return act(() => api(`/api/studio/${i}/add`, { kind: b.dataset.kind }));
+    case 'renderCards': return act(() => api(`/api/studio/${i}/render`, { scenes: false }));
+    case 'renderScenes':
+      if (Number(b.dataset.cost) > 0 && !confirm(`Generating the scenes costs about $${b.dataset.cost} in Gemini usage. Go ahead?`)) return;
+      return act(() => api(`/api/studio/${i}/render`, { scenes: true }));
+    case 'exportReel': return act(() => api(`/api/studio/${i}/export`, {}));
+    case 'castRender': return act(() => api('/api/cast/render', { slug: b.dataset.slug }));
+    case 'castDelete': return confirm('Delete this character?') && act(() => api('/api/cast/delete', { slug: b.dataset.slug }));
+  }
+});
+
+document.addEventListener('change', (ev) => {
+  const t = ev.target;
+  if (!t.dataset.sf) return;
+  act(() => api(`/api/studio/${t.dataset.i}/shot`, { n: Number(t.dataset.n), [t.dataset.sf]: t.value }));
+});
+
+$('#castSuggest').addEventListener('click', () => act(async () => {
+  await api('/api/cast/suggest', {});
+  toast('Designing a cast…');
+}));
+$('#castAddToggle').addEventListener('click', () => { $('#castForm').hidden = !$('#castForm').hidden; });
+$('#castCancel').addEventListener('click', () => { $('#castForm').hidden = true; });
+$('#castForm').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const data = Object.fromEntries(new FormData(ev.target));
+  act(async () => { await api('/api/cast/save', data); ev.target.reset(); ev.target.hidden = true; toast(`${data.name} added`); });
+});
 
 // ---- events
 document.addEventListener('click', (ev) => {
@@ -598,6 +821,8 @@ document.addEventListener('click', (ev) => {
       const e = editing[i]; delete editing[i];
       return act(() => api(`/api/drafts/${i}`, { action: 'edit', hook: e.hook, body: e.body, hashtags: e.tags, cta: e.cta }));
     }
+    case 'studio':
+      reelSel = i; render(); location.hash = 'studio'; return;
     case 'toggleRewrite':
       rewriteOpen.has(i) ? rewriteOpen.delete(i) : rewriteOpen.add(i);
       render(); const f = $('#fb' + i); if (f) f.focus(); return;

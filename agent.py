@@ -24,6 +24,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import studio
+
 ROOT = Path(__file__).parent
 BRANDS_DIR = ROOT / "brands"
 OUTPUT_DIR = ROOT / "output"
@@ -89,7 +91,13 @@ TOOLS = [
                     "items": {
                         "type": "object",
                         "properties": {
-                            "visual": {"type": "string", "description": "What is on screen: shot, framing, action or slide design"},
+                            "kind": {"type": "string", "enum": ["scene", "card"],
+                                     "description": "scene: generated video of characters acting; card: a branded "
+                                                    "diagram, prompt or text card"},
+                            "visual": {"type": "string", "description": "Scene: what happens on camera (setting, action, "
+                                       "framing), written as a video-generation prompt. Card: leave short."},
+                            "character": {"type": "string", "description": "Scene only: cast slug of who is on camera"},
+                            "dialogue": {"type": "string", "description": "Scene only: the line the character says, max ~20 words"},
                             "on_screen_text": {"type": "string", "description": "Text overlay, max ~10 words"},
                             "seconds": {"type": "integer", "description": "Reels only: shot length"},
                             "diagram": {"type": "string", "description": "Optional: the diagram to draw or overlay, "
@@ -99,8 +107,8 @@ TOOLS = [
                         "required": ["visual", "on_screen_text"],
                     },
                 },
-                "audio": {"type": "string", "description": "Reels only: what the presenter says (script or talking "
-                          "points), plus the style of trending sound if one is used"},
+                "audio": {"type": "string", "description": "Reels only: the full script across shots, plus the "
+                          "style of trending sound if one is used"},
                 "idea": {"type": "integer", "description": "News mode only: the number of the idea this post comes from"},
                 "cta": {"type": "boolean", "description": "True if this post ends with the brand's call to action. "
                         "The booking link is attached automatically; never put a URL in the text."},
@@ -305,6 +313,10 @@ def run_agent(client, brand: str, brief: str, url: str | None, start: dt.date, l
         "role": "user",
         "content": f"Brand: {brand}\nWeek: {days[0]} to {days[-1]} (one post per day: {', '.join(days)})\n\n{source}",
     }]
+    cast = studio.list_cast()
+    messages[0]["content"] += "\n\nCast for Instagram/TikTok scenes (use the slug in `character`):\n" + (
+        "\n".join(f"- {c['slug']}: {c['name']}, {c['role']}" for c in cast) if cast
+        else "(no cast yet: describe who is on camera inside each scene's `visual` and leave `character` empty)")
     tools = TOOLS + NEWS_TOOLS if news else TOOLS
     IDEAS.clear()
 
@@ -510,7 +522,7 @@ class MockPublisher:
         text = publish_text(post)
         if post["platform"] == "x" and x_length(post) > X_LIMIT:
             raise ValueError(f"X post is {x_length(post)} characters, over {X_LIMIT}")
-        if post["platform"] in VISUAL and not post.get("image"):
+        if post["platform"] in VISUAL and not post.get("reel"):
             kind = "video" if post.get("format") == "reel" else "images"
             print(f"  note: {LABELS[post['platform']]} needs the {kind}; using the shot list as a placeholder")
         post_id = f"mock-{post['platform']}-{post['scheduled_at'][:16].replace(':', '')}"
@@ -606,6 +618,10 @@ def dashboard_state() -> dict:
         "next_monday": next_monday().isoformat(),
         "sample_brief": (ROOT / "samples" / "brief.txt").read_text(encoding="utf-8"),
         "job": JOB, "drafts": DRAFTS, "ideas": IDEAS, "queue": load_queue(), "x_limit": X_LIMIT,
+        "cast": studio.list_cast(),
+        "studio": {"busy": STUDIO["active"] > 0, "error": STUDIO["error"], "gemini_ok": studio.gemini_ok(),
+                   "tools_ok": studio.tools_ok()[0], "tools_msg": studio.tools_ok()[1],
+                   "price_per_sec": studio.VIDEO_PRICE_PER_SEC},
     }
 
 
@@ -663,7 +679,131 @@ def dashboard_action(path: str, data: dict) -> dict:
         save_queue([])
         return {"ok": True}
 
+    if path.startswith(("/api/cast/", "/api/studio/")):
+        return studio_action(path, data)
+
     raise LookupError(path)
+
+# ---------------------------------------------------------------- studio (video rendering)
+
+STUDIO = {"active": 0, "error": ""}
+STUDIO_LOCK = threading.Lock()
+SHOT_FIELDS = ("kind", "visual", "character", "dialogue", "on_screen_text", "seconds", "diagram", "prompt")
+
+
+def in_background(fn, *args) -> None:
+    """Run a slow studio job (Gemini calls, FFmpeg) off the request thread; the page polls for progress."""
+    def run():
+        try:
+            fn(*args)
+        except Exception as e:  # the shot or character records its own error; this catches the rest
+            STUDIO["error"] = api_message(e)
+        finally:
+            with STUDIO_LOCK:
+                STUDIO["active"] -= 1
+            save_session()
+            if JOB["start"]:
+                sync_schedule()
+
+    with STUDIO_LOCK:
+        STUDIO["active"] += 1
+    STUDIO["error"] = ""
+    threading.Thread(target=run, daemon=True).start()
+
+
+def need_gemini() -> None:
+    if not studio.gemini_ok():
+        raise ValueError("Add GEMINI_API_KEY=... to .env and restart the dashboard to generate scenes and characters.")
+
+
+def render_shots(post: dict, targets: list[int]) -> None:
+    for n in targets:
+        try:
+            studio.render_shot(post, n, JOB["brand"] or "accendra")
+        except Exception:
+            pass  # the error is on the shot; keep going with the rest
+
+
+def suggest_and_draw_cast(brand: str) -> None:
+    import anthropic
+
+    for c in studio.suggest_cast(anthropic.Anthropic(), MODEL, load_brand_voice(brand)):
+        if studio.gemini_ok():
+            try:
+                studio.render_character(c["slug"])
+            except Exception:
+                pass
+
+
+def studio_action(path: str, data: dict) -> dict:
+    if path == "/api/cast/suggest":
+        in_background(suggest_and_draw_cast, JOB["brand"] or "accendra")
+    elif path == "/api/cast/save":
+        c = studio.save_character(data.get("name", ""), data.get("role", ""), data.get("look", ""),
+                                  data.get("voice", ""), data.get("slug", ""))
+        if studio.gemini_ok():
+            in_background(studio.render_character, c["slug"])
+    elif path == "/api/cast/render":
+        need_gemini()
+        in_background(studio.render_character, data["slug"])
+    elif path == "/api/cast/delete":
+        studio.delete_character(data["slug"])
+    elif m := re.fullmatch(r"/api/studio/(\d+)/(\w+)", path):
+        i, action = int(m.group(1)), m.group(2)
+        if i >= len(DRAFTS) or DRAFTS[i]["platform"] not in VISUAL:
+            raise ValueError("No such video post.")
+        post = DRAFTS[i]
+        media = post.setdefault("media", [])
+        studio.ensure_ids(post)
+        n = data.get("n")
+        if action == "shot":
+            shot = media[n]
+            for k in SHOT_FIELDS:
+                if k in data:
+                    shot[k] = int(data[k] or 0) if k == "seconds" else str(data[k]).strip()
+            shot["stale"] = bool(shot.get("clip"))
+        elif action == "add":
+            kind = data.get("kind", "card")
+            at = len(media) if n is None else n + 1
+            media.insert(at, {"kind": kind, "visual": "", "on_screen_text": "", "seconds": 4 if kind == "card" else 6})
+            studio.ensure_ids(post)
+        elif action == "move":
+            j = n + int(data.get("dir", 1))
+            if 0 <= j < len(media):
+                media[n], media[j] = media[j], media[n]
+        elif action == "delete":
+            media.pop(n)
+        elif action == "render":
+            if n is not None:
+                targets = [n]
+            else:
+                targets = [k for k, s in enumerate(media) if not s.get("clip") or s.get("stale")]
+                if not data.get("scenes"):
+                    targets = [k for k in targets if media[k]["kind"] == "card"]
+            if any(media[k]["kind"] == "scene" for k in targets):
+                need_gemini()
+            ok, why = studio.tools_ok()
+            if not ok:
+                raise ValueError(why)
+            for k in targets:
+                media[k].update(status="queued", error="")
+            in_background(render_shots, post, targets)
+            return {"ok": True, "count": len(targets)}
+        elif action == "export":
+            missing = [str(k + 1) for k, s in enumerate(media) if not s.get("clip") or s.get("stale")]
+            if missing:
+                raise ValueError(f"Render shot {', '.join(missing)} first.")
+            post["reel_status"] = "rendering"
+            in_background(studio.export_reel, post)
+            return {"ok": True}
+        else:
+            raise ValueError(f"Unknown studio action '{action}'.")
+        if post.get("reel"):
+            post["reel_stale"] = True
+        save_session()
+    else:
+        raise LookupError(path)
+    return {"ok": True}
 
 
 class Dashboard(BaseHTTPRequestHandler):
@@ -687,8 +827,32 @@ class Dashboard(BaseHTTPRequestHandler):
             self.send_json(dashboard_state())
         elif (m := re.fullmatch(r"/output/([\w.-]+\.html)", self.path)) and (OUTPUT_DIR / m.group(1)).exists():
             self.send((OUTPUT_DIR / m.group(1)).read_bytes(), "text/html; charset=utf-8")
+        elif m := re.fullmatch(r"/reels/([\w-]+)/([\w-]+\.(?:mp4|png))(?:\?.*)?", self.path):
+            self.send_file(studio.REELS_DIR / m.group(1) / m.group(2))
+        elif m := re.fullmatch(r"/cast/([\w-]+\.png)(?:\?.*)?", self.path):
+            self.send_file(studio.CAST_DIR / m.group(1))
         else:
             self.send_json({"error": "Not found"}, 404)
+
+    def send_file(self, path: Path) -> None:
+        """Serve a rendered image or video, honoring Range requests so video players can seek."""
+        if not path.exists():
+            return self.send_json({"error": "Not found"}, 404)
+        data = path.read_bytes()
+        ctype = "video/mp4" if path.suffix == ".mp4" else "image/png"
+        rng = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
+        if not rng:
+            return self.send(data, ctype)
+        start = int(rng.group(1) or 0)
+        end = min(int(rng.group(2) or len(data) - 1), len(data) - 1)
+        chunk = data[start:end + 1]
+        self.send_response(206)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
+        self.send_header("Content-Length", str(len(chunk)))
+        self.end_headers()
+        self.wfile.write(chunk)
 
     def do_POST(self) -> None:
         try:

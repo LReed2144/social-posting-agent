@@ -21,7 +21,7 @@ Who reads the posts and what they care about.
 Default: 3 LinkedIn, 3 Instagram, 1 X. Change it here if needed.
 
 ## Videos (Instagram and TikTok)
-Presenter: who is on camera, and what they teach.
+On camera: which cast characters appear, and what the videos teach.
 
 ## Rules
 - Language and spelling
