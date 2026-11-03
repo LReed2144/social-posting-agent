@@ -713,6 +713,7 @@ try { setView(location.hash === '#studio' ? 'studio' : localStorage.getItem('cs_
 let reelSel = null;
 const kindOf = (m) => m.kind || (m.diagram || m.prompt ? 'card' : 'scene');
 const money = (n) => '$' + n.toFixed(2);
+const sceneSecs = (m) => Math.max(3, Math.min(10, m.seconds || 6));  // the API makes 3-10s clips
 
 function renderStudio() {
   const st = S.studio, cast = S.cast || [];
@@ -751,7 +752,7 @@ function reelEditor(p, i) {
   const todo = media.filter((m) => !m.clip || m.stale);
   const cardsTodo = todo.filter((m) => kindOf(m) === 'card').length;
   const scenesTodo = todo.filter((m) => kindOf(m) === 'scene');
-  const sceneCost = scenesTodo.reduce((s, m) => s + (m.seconds || 6), 0) * price;
+  const sceneCost = scenesTodo.reduce((s, m) => s + sceneSecs(m), 0) * price;
   const total = media.reduce((s, m) => s + (m.seconds || 0), 0);
   const working = media.some((m) => m.status === 'rendering' || m.status === 'queued') || p.reel_status === 'rendering';
   const phone = p.reel
@@ -786,7 +787,7 @@ function shotEditor(m, n, i, count) {
   const body = kind === 'scene'
     ? f('visual', 'What happens (video prompt)', 3, 'Setting, action, camera, mood') + f('dialogue', 'Dialogue', 0, 'What the character says')
     : f('diagram', 'Diagram (A -> B -> C)', 0, 'Missed call -> Agent texts back -> Books') + f('prompt', 'Prompt on screen', 3, 'Leave blank unless the card shows a prompt');
-  const cost = kind === 'scene' ? ` (~${money((m.seconds || 6) * price)})` : '';
+  const cost = kind === 'scene' ? ` (~${money(sceneSecs(m) * price)})` : '';
   return `<div class="shot-ed ${status}">
     <div class="thumb">${thumb}${flag}</div>
     <div class="fields">

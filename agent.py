@@ -104,7 +104,7 @@ TOOLS = [
                                         "as boxes and arrows, e.g. 'Missed call -> agent texts back -> booking'"},
                             "prompt": {"type": "string", "description": "Optional: the exact prompt shown on screen"},
                         },
-                        "required": ["visual", "on_screen_text"],
+                        "required": ["kind", "visual", "on_screen_text"],
                     },
                 },
                 "audio": {"type": "string", "description": "Reels only: the full script across shots, plus the "

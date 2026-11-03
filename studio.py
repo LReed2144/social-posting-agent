@@ -97,6 +97,10 @@ def _media_bytes(item: dict) -> bytes:
         return base64.b64decode(item["data"])
     url = item["uri"] if item["uri"].startswith("http") else f"{GEMINI}/{item['uri'].lstrip('/')}"
     headers = {"x-goog-api-key": _key()}
+    if ":download" in url:  # a finished interaction hands back a direct download link
+        r = httpx.get(url, headers=headers, timeout=300, follow_redirects=True)
+        r.raise_for_status()
+        return r.content
     for _ in range(120):  # large outputs come back as a file that may still be processing
         state = httpx.get(url, headers=headers, timeout=60).json().get("state", "ACTIVE")
         if state == "FAILED":
@@ -110,13 +114,14 @@ def _media_bytes(item: dict) -> bytes:
 
 
 def _image_part(path: Path) -> dict:
-    mime = "image/png" if path.suffix == ".png" else "image/jpeg"
-    return {"type": "image", "mime_type": mime, "data": base64.b64encode(path.read_bytes()).decode()}
+    data = path.read_bytes()  # sniff the bytes: Gemini returns JPEG even where we save as .png
+    mime = "image/png" if data.startswith(b"\x89PNG") else "image/jpeg"
+    return {"type": "image", "mime_type": mime, "data": base64.b64encode(data).decode()}
 
 
 def generate_image(prompt: str, refs: list[Path] | None = None, aspect: str = "1:1") -> bytes:
     inputs = [_image_part(p) for p in refs or []] + [{"type": "text", "text": prompt}]
-    out = _interact(image_model(), inputs, {"type": "image", "mime_type": "image/png",
+    out = _interact(image_model(), inputs, {"type": "image", "mime_type": "image/jpeg",
                                             "aspect_ratio": aspect, "image_size": "1K"})
     item = _find_media(out, "image")
     if not item:
@@ -124,10 +129,15 @@ def generate_image(prompt: str, refs: list[Path] | None = None, aspect: str = "1
     return _media_bytes(item)
 
 
-def generate_video(prompt: str, refs: list[Path] | None = None) -> bytes:
+def scene_seconds(shot: dict) -> int:
+    """The API makes 3-10s clips and defaults to (and bills) the full 10s unless asked."""
+    return max(3, min(10, shot.get("seconds") or 6))
+
+
+def generate_video(prompt: str, refs: list[Path] | None = None, seconds: int = 6) -> bytes:
     inputs = [_image_part(p) for p in refs or []] + [{"type": "text", "text": prompt}]
-    out = _interact(video_model(), inputs, {"type": "video", "aspect_ratio": "9:16",
-                                            "resolution": "720p", "delivery": "uri"})
+    out = _interact(video_model(), inputs, {"type": "video", "aspect_ratio": "9:16", "resolution": "720p",
+                                            "duration": f"{seconds}s", "delivery": "uri"})
     item = _find_media(out, "video")
     if not item:
         raise RuntimeError("Gemini returned no video (it may have been blocked by a safety filter).")
@@ -228,7 +238,7 @@ h1.big{font-size:118px;margin:auto 0}
 .node:first-child{background:linear-gradient(110deg,#214fea,#3e89ff 52%,#70d9ff);border:0;color:#fff}
 .arrow{align-self:center;width:6px;height:70px;background:linear-gradient(#3e89ff,#70d9ff);position:relative;margin:6px 0}
 .arrow:after{content:"";position:absolute;bottom:-14px;left:-15px;border:18px solid transparent;border-top:22px solid #70d9ff}
-pre{margin:0;background:#000;border:3px solid rgba(148,163,184,.3);border-radius:34px;padding:54px;
+pre{margin:auto 0;background:#000;border:3px solid rgba(148,163,184,.3);border-radius:34px;padding:54px;
  font:500 40px/1.5 'JetBrains Mono',monospace;color:#a7f3d0;white-space:pre-wrap;overflow:hidden}
 .brand{position:absolute;bottom:150px;left:90px;font:600 34px/1 'Space Grotesk',sans-serif;color:#94a3b8}
 """
@@ -310,7 +320,7 @@ def ensure_ids(post: dict) -> None:
 
 
 def scene_cost(post: dict, only_missing: bool = True) -> float:
-    secs = sum(m.get("seconds") or 6 for m in post.get("media", [])
+    secs = sum(scene_seconds(m) for m in post.get("media", [])
                if shot_kind(m) == "scene" and (not only_missing or not m.get("clip") or m.get("stale")))
     return round(secs * VIDEO_PRICE_PER_SEC, 2)
 
@@ -328,7 +338,9 @@ def scene_prompt(shot: dict, cast: dict) -> tuple[str, list[Path]]:
     if shot.get("dialogue"):
         who = c["name"] if c else "The character"
         voice = f" ({c['voice']})" if c and c.get("voice") else ""
-        parts.append(f'{who}{voice} says, clearly and naturally, to camera: "{shot["dialogue"]}"')
+        parts.append(f'{who}{voice} says, clearly and naturally, to camera: "{shot["dialogue"]}" '
+                     f"They start speaking within the first second and finish the line before the "
+                     f"{scene_seconds(shot)}-second shot ends.")
     parts.append("No on-screen text, captions, subtitles, logos or watermarks.")
     return " ".join(p for p in parts if p), ([img] if c and img.exists() else [])
 
@@ -340,21 +352,25 @@ def render_shot(post: dict, n: int, brand: str) -> None:
         raise ValueError(why)
     m = post["media"][n]
     ensure_ids(post)
-    d, secs = reel_dir(post), str(m.get("seconds") or (4 if m["kind"] == "card" else 6))
+    d = reel_dir(post)
+    secs = str(m.get("seconds") or 4) if m["kind"] == "card" else str(scene_seconds(m))
     out = d / f"shot-{m['id']}.mp4"
     m.update(status="rendering", error="")
     try:
         if m["kind"] == "card":
             png = d / f"card-{m['id']}.png"
             screenshot(card_html(m, brand), png)
-            ffmpeg("-loop", "1", "-framerate", "30", "-t", secs, "-i", str(png),
-                   "-f", "lavfi", "-t", secs, "-i", "anullsrc=r=44100:cl=stereo",
-                   "-vf", f"scale={W}:{H},zoompan=z='min(zoom+0.0005,1.05)':d=1:s={W}x{H}:fps=30",
-                   "-shortest", *ENCODE, str(out))
+            # one input frame stretched to the whole shot, so the slow push-in accumulates
+            # (with -loop every frame is new and zoompan resets); upscaling first stops jitter
+            frames = int(secs) * 30
+            ffmpeg("-i", str(png), "-f", "lavfi", "-t", secs, "-i", "anullsrc=r=44100:cl=stereo",
+                   "-vf", f"scale={W * 2}:{H * 2},zoompan=z='1+0.05*on/{frames}':"
+                          f"x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d={frames}:s={W}x{H}:fps=30",
+                   "-t", secs, *ENCODE, str(out))
         else:
             prompt, refs = scene_prompt(m, cast_by_slug())
             raw = d / f"raw-{m['id']}.mp4"
-            raw.write_bytes(generate_video(prompt, refs))
+            raw.write_bytes(generate_video(prompt, refs, int(secs)))
             inputs, chain = ["-i", str(raw)], f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps=30"
             if m.get("on_screen_text"):
                 txt = d / f"text-{m['id']}.png"
